@@ -72,6 +72,8 @@
   .select2-selection--single
   .select2-selection__arrow {
   width: 30px;
+  /* The selection opens the dropdown. Keep its decorative arrow off the clear target. */
+  pointer-events: none;
 }
 
 .mapsvg-form-builder .select2-selection.select2-selection--multiple .select2-search__field {

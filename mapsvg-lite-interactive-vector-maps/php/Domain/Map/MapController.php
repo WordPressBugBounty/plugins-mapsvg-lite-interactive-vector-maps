@@ -99,14 +99,9 @@ class MapController extends Controller
 		 * Get regions & schema
 		 */
 		if ($regionsRepo && $loadRegions) {
-			$sortBy  = (isset($map->options['menu']) && $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($map->options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id'));
-			$sortDir = isset($map->options['menu']) &&  $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortDirection']) ?  $map->options['menu']['sortDirection'] : 'desc') : 'asc';
-			$sort = [["field" => $sortBy, "order" => $sortDir]];
-
 			$regionsQuery = array(
 				'perpage' => 0,
-				'sortBy'  => (isset($map->options['menu']) && $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id')),
-				"sort" => $sort,
+				'sort' => self::legacyBootstrapSort($map->options, 'regions', $regionsRepo->getSchema()),
 				'filters' => array(),
 			);
 			if (isset($map->options['menu']) && isset($map->options['menu']['filterout']) && $map->options['menu']['source'] == 'regions' && !empty($map->options['menu']['filterout']['field'])) {
@@ -148,13 +143,9 @@ class MapController extends Controller
 				&& \MapSVG\DataLayer\SavedQuery\SavedQueryExecutionService::boundQueryId($map, 'objects')) {
 				return self::render(array('error' => 'Global queries require a local collection.'), 409);
 			}
-			$sortBy  = (isset($map->options['menu']) && $map->options['menu']['source'] == 'database' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($map->options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id'));
-			$sortDir = isset($map->options['menu']) &&  $map->options['menu']['source'] == 'database' ? (isset($map->options['menu']['sortDirection']) ?  $map->options['menu']['sortDirection'] : 'desc') : 'asc';
-			$sort = [["field" => $sortBy, "order" => $sortDir]];
-
 			$objectsQuery = array(
 				'perpage' => isset($map->options['database']) && isset($map->options['database']['pagination']) && (int)$map->options['database']['pagination']['on'] ? $map->options['database']['pagination']['perpage'] : 0,
-				"sort" => $sort
+				'sort' => self::legacyBootstrapSort($map->options, 'database', $objectsRepo->getSchema()),
 			);
 			if (isset($map->options['menu']) && isset($map->options['menu']['filterout']) && $map->options['menu']['source'] == 'database' && !empty($map->options['menu']['filterout']['field'])) {
 				$objectsQuery['filterout'][$map->options['menu']['filterout']['field']] = $map->options['menu']['filterout']['val'];
@@ -194,6 +185,16 @@ class MapController extends Controller
 		} catch (\OutOfBoundsException | \DomainException | \UnexpectedValueException | \InvalidArgumentException | \LengthException $error) {
 			return self::render(array('error' => 'Map data binding could not be loaded: ' . $error->getMessage()), 409);
 		}
+	}
+
+	private static function legacyBootstrapSort(array $options, string $menuSource, Schema $schema): array
+	{
+		$field = $options['menu']['sortBy'] ?? null;
+		if (($options['menu']['source'] ?? 'database') === $menuSource && is_string($field) && $schema->getField($field)) {
+			return [['field' => $field, 'order' => $options['menu']['sortDirection'] ?? 'desc']];
+		}
+
+		return [['field' => $schema->getField('title') ? 'title' : $schema->getPrimaryKeyFieldName(), 'order' => 'asc']];
 	}
 
 	private static function prefetchBoundQuery($map, string $role, string $queryId, ?int $take, array $runtime = array()): array

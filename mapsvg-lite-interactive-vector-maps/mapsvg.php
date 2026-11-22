@@ -3,7 +3,7 @@
 Plugin Name: MapSVG - Vector maps, Google Maps, Image maps - with AI assistant
 Plugin URI: https://mapsvg.com
 Description: AI maps for WordPress. Create interactive SVG maps, image maps, floor plans and Google Maps from one prompt.
-Version: 9.0.12
+Version: 9.0.13
 MapSVG Distribution: lite
 MapSVG Add-on API: 2
 Requires at least: 5.0
@@ -39,7 +39,7 @@ if (!defined('MAPSVG_PLAN')) {
     define('MAPSVG_PLAN', 'mapsvg-lite');
 }
 /** MapSVG version number */
-define('MAPSVG_VERSION', '9.0.12');
+define('MAPSVG_VERSION', '9.0.13');
 /**
  * Stable PHP contract version for separately packaged paid add-ons.
  * Bump only for an incompatible add-on bootstrap/module API change.
@@ -147,6 +147,7 @@ class MapSVG
 {
 
     private $mapsvgPurchaseCode;
+    private $updateChecker;
 
     public function __construct() {}
 
@@ -156,6 +157,7 @@ class MapSVG
      */
     function checkUpdates()
     {
+        if ($this->updateChecker) return $this->updateChecker;
         if (MAPSVG_PLAN === 'mapsvg-lite') return; // Free channel only; paid add-ons own their updates.
         $this->mapsvgPurchaseCode = Options::get('purchase_code');
         if (!$this->mapsvgPurchaseCode) {
@@ -170,14 +172,15 @@ class MapSVG
         }
 
         require MAPSVG_PLUGIN_DIR . DIRECTORY_SEPARATOR . str_replace("/", DIRECTORY_SEPARATOR, 'php/Vendor/plugin-update-checker/plugin-update-checker.php');
-        $myUpdateChecker = \Puc_v4_Factory::buildUpdateChecker(
+        $this->updateChecker = \Puc_v4_Factory::buildUpdateChecker(
             MAPSVG_API_URL . '/releases/' . MAPSVG_PLAN . '/latest/',
             __FILE__, //Full path to the main plugin file or functions.php.
             'mapsvg'
         );
         //Add the license key to query arguments.
-        $myUpdateChecker->addQueryArgFilter(array($this, 'filterUpdateChecks'));
-        $myUpdateChecker->addHttpRequestArgFilter(array($this, 'filterUpdateCheckRequest'));
+        $this->updateChecker->addQueryArgFilter(array($this, 'filterUpdateChecks'));
+        $this->updateChecker->addHttpRequestArgFilter(array($this, 'filterUpdateCheckRequest'));
+        return $this->updateChecker;
     }
     function filterUpdateChecks($queryArgs)
     {
@@ -228,6 +231,8 @@ class MapSVG
         $this->checkUpdates();
         if (is_admin() && MAPSVG_PLAN !== 'mapsvg-lite') {
             add_action('after_plugin_row_' . plugin_basename(__FILE__), array($this, 'renderPluginLicenseNotice'), 10, 2);
+            // Handle the explicit action before PUC's automatic admin_init check.
+            add_action('admin_init', array($this, 'handlePluginLicenseRecheck'), 5);
             add_action('load-plugins.php', array($this, 'maybeRefreshLicenseStatusOnPluginsPage'));
             add_action('admin_enqueue_scripts', array($this, 'enqueuePluginLicenseNoticeScript'));
         }
@@ -253,13 +258,89 @@ class MapSVG
     // START purchase_code
     function maybeRefreshLicenseStatusOnPluginsPage()
     {
-        $force = isset($_GET['mapsvg_recheck_license'])
-            && current_user_can('update_plugins')
-            && wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? '')), 'mapsvg_recheck_license');
-        LicenseStatus::maybeRefresh($force);
-        if (isset($_GET['mapsvg_recheck_license'])) {
-            wp_safe_redirect(admin_url('plugins.php'));
-            exit;
+        $result = $_GET['mapsvg_recheck_result'] ?? '';
+        $nonce = $_GET['_wpnonce'] ?? '';
+        if (is_string($result) && $result !== '' && is_string($nonce) && current_user_can('update_plugins')
+            && wp_verify_nonce(wp_unslash($nonce), 'mapsvg_recheck_result_' . wp_unslash($result))) {
+            add_action('all_admin_notices', function () use ($result) {
+                $this->renderPluginLicenseRecheckResult(wp_unslash($result));
+            });
+            return;
+        }
+        LicenseStatus::maybeRefresh();
+    }
+
+    function handlePluginLicenseRecheck()
+    {
+        global $pagenow;
+        if ($pagenow !== 'plugins.php' || !isset($_GET['mapsvg_recheck_license'])) {
+            return;
+        }
+
+        if (!current_user_can('update_plugins')) {
+            wp_die('You do not have permission to recheck MapSVG updates.', '', ['response' => 403]);
+        }
+
+        $pluginsUrl = self_admin_url('plugins.php');
+        $nonce = $_GET['_wpnonce'] ?? '';
+        if (!is_string($nonce) || !wp_verify_nonce(wp_unslash($nonce), 'mapsvg_recheck_license')) {
+            wp_die(
+                'The MapSVG license recheck link is invalid or has expired. <a href="' . esc_url($pluginsUrl) . '">Return to Plugins and try again.</a>',
+                '',
+                ['response' => 403]
+            );
+        }
+
+        $result = $this->refreshPluginLicenseAndUpdates();
+        wp_safe_redirect(add_query_arg([
+            'mapsvg_recheck_result' => $result,
+            '_wpnonce' => wp_create_nonce('mapsvg_recheck_result_' . $result),
+        ], $pluginsUrl));
+        exit;
+    }
+
+    private function refreshPluginLicenseAndUpdates(): string
+    {
+        $key = Options::get('purchase_code');
+        if (!$key) {
+            return 'license_missing';
+        }
+
+        $license = LicenseStatus::validate($key);
+        if (empty($license['ok'])) {
+            return empty($license['connectionError']) ? 'license_rejected' : 'license_unreachable';
+        }
+
+        // A blocked license may have prevented PUC from being registered at bootstrap.
+        $checker = $this->checkUpdates();
+        if (!$checker) {
+            return 'update_error';
+        }
+
+        $checker->resetUpdateState();
+        // PUC debug warnings can print the license-bearing request URL before the redirect.
+        $checker->debugMode = false;
+        $update = $checker->checkForUpdates();
+        if ($checker->getLastRequestApiErrors()) {
+            return 'update_error';
+        }
+
+        return $update ? 'update_available' : 'up_to_date';
+    }
+
+    private function renderPluginLicenseRecheckResult(string $result): void
+    {
+        $notices = [
+            'license_missing' => ['error', 'Enter your MapSVG purchase code to enable updates.'],
+            'license_rejected' => ['error', 'MapSVG could not validate the license for this site. See the license notice below for details.'],
+            'license_unreachable' => ['error', LicenseStatus::CONNECTION_ERROR_MESSAGE],
+            'update_error' => ['error', 'MapSVG license verified. The update check failed. Please try again using Check for updates.'],
+            'update_available' => ['success', 'MapSVG license verified. An update is available below.'],
+            'up_to_date' => ['success', 'MapSVG license verified. The plugin is up to date.'],
+        ];
+        if (isset($notices[$result])) {
+            [$type, $message] = $notices[$result];
+            printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($type), esc_html($message));
         }
     }
 
@@ -289,7 +370,7 @@ class MapSVG
         wp_enqueue_script($handle);
         wp_add_inline_script(
             $handle,
-            'document.querySelectorAll(' . wp_json_encode('tr.plugin-update-tr[data-plugin="' . $plugin_file . '"]') . ').forEach(function(warningRow){' .
+            'document.querySelectorAll(' . wp_json_encode('tr[data-plugin-row-type="mapsvg-license"][data-plugin="' . $plugin_file . '"]') . ').forEach(function(warningRow){' .
                 'var pluginInfoRow=document.querySelector(' . wp_json_encode('tr.active[data-plugin="' . $plugin_file . '"]:not(.plugin-update-tr),tr.inactive[data-plugin="' . $plugin_file . '"]:not(.plugin-update-tr)') . ');' .
                 'if(!pluginInfoRow){return;}' .
                 'if(pluginInfoRow.classList.contains("update")){' .
@@ -337,13 +418,14 @@ class MapSVG
         }
 
         // Markup mirrors wp_plugin_update_row() / WooCommerce custom notices.
-        $showDomainRecheck = LicenseStatus::isDomainRelatedMessage($message, $code) || $showSoftWarning;
+        $showDomainRecheck = current_user_can('update_plugins')
+            && (LicenseStatus::isDomainRelatedMessage($message, $code) || $showSoftWarning);
         $noticeClass = $showSoftWarning ? 'notice-warning' : 'notice-error';
         $bodyHtml = $showSoftWarning
             ? LicenseStatus::formatDomainLimitSoftAlertHtml($message, false)
             : LicenseStatus::formatAlertHtml($message, false, $code);
         printf(
-            '<tr class="plugin-update-tr update active" id="%1$s-update" data-slug="%1$s" data-plugin="%2$s" data-plugin-row-type="mapsvg-license">' .
+            '<tr class="plugin-update-tr update active" id="%1$s-license" data-slug="%1$s" data-plugin="%2$s" data-plugin-row-type="mapsvg-license">' .
                 '<td colspan="%3$d" class="plugin-update colspanchange">' .
                 '<div class="update-message notice inline %4$s notice-alt"><p>%5$s%6$s</p></div></td></tr>',
             esc_attr($slug),
@@ -352,7 +434,7 @@ class MapSVG
             esc_attr($noticeClass),
             $bodyHtml,
             $showDomainRecheck
-                ? ' | <a href="' . esc_url(wp_nonce_url(admin_url('plugins.php?mapsvg_recheck_license=1'), 'mapsvg_recheck_license')) . '">'
+                ? ' | <a href="' . esc_url(wp_nonce_url(self_admin_url('plugins.php?mapsvg_recheck_license=1'), 'mapsvg_recheck_license')) . '">'
                 . ($showSoftWarning ? 'Recheck after fixing sites' : 'I updated domain settings')
                 . '</a>'
                 : ''

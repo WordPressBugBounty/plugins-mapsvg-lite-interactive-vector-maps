@@ -153,7 +153,12 @@ final class PageBindingMigration
                 continue;
             }
             $query = $this->defaultQuery($schema, $role, $mapId);
-            $legacy = PageBindingQuery::binding(json_decode(self::json($options), true), $role, $page->id);
+            $legacyOptions = json_decode(self::json($options), true);
+            // A deleted legacy Directory field must not become a named Query override.
+            if (isset($legacyOptions['menu']['sortBy']) && !$schema->getField($legacyOptions['menu']['sortBy'])) {
+                unset($legacyOptions['menu']['sortBy']);
+            }
+            $legacy = PageBindingQuery::binding($legacyOptions, $role, $page->id);
             foreach (array('orderBy', 'filterout', 'pagination', 'disableOn') as $key) {
                 if (!property_exists($binding, $key) && array_key_exists($key, $legacy)) $binding->{$key} = $legacy[$key];
             }
