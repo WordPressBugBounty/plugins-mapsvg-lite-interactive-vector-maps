@@ -45,6 +45,7 @@ final class LegacyQueryPlanner
         $where = $this->where($query, $context);
         if ($advanced !== array()) {
             $distance = $this->distance($query);
+            $relations = $this->relations($query, $context);
             return QueryPlan::advanced(
                 QueryPlan::LEGACY_RESPONSE,
                 $advanced,
@@ -57,13 +58,16 @@ final class LegacyQueryPlanner
                     'orderBy' => $this->advancedOrderBy($query, $distance),
                     'skip' => $skip,
                     'take' => $take,
-                    'relations' => $this->relations($query, $context),
+                    'relations' => $relations,
                     'distance' => $distance,
                     'search' => $this->search($query),
                     'postFilter' => $this->postFilter($query),
                     'resolvedPostIds' => $context['resolvedPostIds'] ?? null,
                     'resolvedPostSearchIds' => $context['resolvedPostSearchIds'] ?? null,
-                    'allowedRegionTables' => $context['allowedRegionTables'] ?? array(),
+                    'allowedRegionTables' => $this->allowedRegionTablesForPlan(
+                        $context,
+                        $relations
+                    ),
                     'publicPostTable' => $context['publicPostTable'] ?? null,
                 ),
                 $extraRow,
@@ -401,6 +405,31 @@ final class LegacyQueryPlanner
             );
         }
         return $relations;
+    }
+
+    /**
+     * Page Query passes a server-owned allowlist. Collection REST / Repository::find
+     * have no map context, so identifier-validated request table names are the
+     * allowlist — the 8.16 Directory filterDirectory contract.
+     *
+     * @param array<string, mixed> $context
+     * @param array<int, array<string, mixed>> $relations
+     * @return array<int, string>
+     */
+    private function allowedRegionTablesForPlan(array $context, array $relations): array
+    {
+        if (array_key_exists('allowedRegionTables', $context)) {
+            $tables = $context['allowedRegionTables'];
+            return is_array($tables) ? array_values($tables) : array();
+        }
+        $tables = array();
+        foreach ($relations as $relation) {
+            $table = $relation['regionTable'] ?? null;
+            if (is_string($table) && $table !== '') {
+                $tables[] = $table;
+            }
+        }
+        return array_values(array_unique($tables));
     }
 
     /** @return array<string, mixed>|null */

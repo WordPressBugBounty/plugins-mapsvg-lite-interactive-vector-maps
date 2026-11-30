@@ -1,3 +1,4 @@
+import { createUuid } from "../Core/createUuid"
 /** App-owned template presets. IDs and legacy option keys are stable. */
 export type GalleryOptions = {
   id: string | number
@@ -47,7 +48,7 @@ export function galleryTitle(gallery: GalleryOptions): string {
 
 export function newGallery(galleries: GalleryOptions[]): GalleryOptions {
   // Never reuse deleted numeric IDs: an old template must not start showing a new gallery.
-  const id = crypto.randomUUID()
+  const id = createUuid()
   let number = 1
   const titles = new Set(galleries.map(galleryTitle))
   while (titles.has(`Gallery ${number}`)) number++

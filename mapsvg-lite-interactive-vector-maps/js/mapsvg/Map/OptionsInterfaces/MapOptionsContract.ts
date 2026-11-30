@@ -1,5 +1,5 @@
 /**
- * Version 1 JSON authoring contract. This is the strict persisted projection of
+ * JSON authoring contract. This is the strict persisted projection of
  * MapOptions, not its hydrated runtime/legacy class shape. Generate its schema
  * with scripts/map-options-contract.mjs; never hand-edit the generated artifact.
  * Dictionary keys below are intentional (templates, SVG IDs and Page overrides).
@@ -256,6 +256,8 @@ export type ContractNode = ContractPlacementNode | ContractMapNode | ContractDir
 export type ContractPageBinding = {
   queryId: string; perPage?: number | null;
   params?: Record<string, ContractJson>; orderBy?: Array<Record<string, 'asc' | 'desc'>>; filterout?: Record<string, ContractJson>;
+  /** Initial runtime filter values for this Page and role. Use fields supported by the selected Query and the native Filters controls. Visitors may replace or clear these values. Database Query predicates are applied separately on the server. */
+  initialFilters?: Record<string, ContractJson>;
   disableOn?: { initialLoad?: boolean; emptyFilters?: boolean };
   pagination?: { on?: boolean; perpage?: number; showIn?: string; next?: string; prev?: string };
   refetch?: { on?: boolean; value?: number; unit?: 's' | 'm' | 'h' };

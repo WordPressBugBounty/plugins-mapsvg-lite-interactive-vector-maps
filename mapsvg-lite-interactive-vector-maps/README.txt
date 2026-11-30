@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.1.5
-Stable tag: 9.0.13
+Stable tag: 9.0.14
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,13 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.0.14 =
+* Lite: Fixed legacy v8 maps so clicking a region shows its linked objects in the Directory.
+* Lite: Fixed the editor failing to open when WordPress is accessed over plain HTTP.
+* Lite: Page bindings now support initial filter values visitors can change or clear. Pagination follows the current filter selection.
+
+* Update Lite to 9.0.14, including on installations with a paid add-on.
 
 = 9.0.13 =
 

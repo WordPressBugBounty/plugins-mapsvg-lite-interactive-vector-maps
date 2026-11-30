@@ -105,8 +105,9 @@ export class Query implements QueryInterface {
       this.filterout = fields
     }
   }
-  resetFilters(fields?: { [key: string]: string | number }) {
-    this.filters = {}
+  resetFilters(fields?: QueryInterface["filters"]) {
+    this.filters = fields && typeof fields === "object" && !Array.isArray(fields)
+      ? cleanObject(structuredClone(fields)) : {}
     this.setSearch("")
   }
   setFilterField(field: string, value: string | number) {

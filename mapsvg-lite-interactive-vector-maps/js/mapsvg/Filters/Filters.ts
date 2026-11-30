@@ -175,9 +175,9 @@ export class FiltersController extends DetailsController {
           this.query.page = 1
           this.query.clearFilters()
         },
-        afterLoad: (event) => {
-          const { formElement, field, value } = event.data
+        afterLoad: () => {
           this.updateScroll()
+          this.setFiltersCounter()
         },
       },
     })
@@ -189,7 +189,9 @@ export class FiltersController extends DetailsController {
   }
 
   update(query: Query): void {
+    this.query = query
     this.formBuilder && this.formBuilder.update(this.formData(query))
+    this.setFiltersCounter()
   }
 
   /**
@@ -198,7 +200,7 @@ export class FiltersController extends DetailsController {
   setFiltersCounter(): void {
     if (this.hideFilters) {
       // Don't include "search" filter into counter since it's always outside of the modal
-      const filtersCounter = Object.keys(this.query.filters).length
+      const filtersCounter = Object.keys(this.query.filters).filter(field => field !== "includeOrphans").length
 
       const filtersCounterString = filtersCounter === 0 ? "" : filtersCounter.toString()
       const button = this.formBuilder?.showFiltersButton?.domElements.main.querySelector("button")

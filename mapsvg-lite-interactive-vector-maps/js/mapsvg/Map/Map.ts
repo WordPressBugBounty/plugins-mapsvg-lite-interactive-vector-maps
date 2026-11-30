@@ -224,21 +224,33 @@ export class MapSVGMap {
     this.options.scenes = scenes
     this.refreshPageBindings()
   }
+
+  private applyPageBinding(role: BindingRole, repository: Repository, refresh = false): boolean {
+    const binding = this.getPageBinding(role)
+    const key = JSON.stringify([this.activePageId, binding])
+    if (refresh && key === this.pageBindingKeys[role]) return false
+    this.pageBindingKeys[role] = key
+    if (refresh) {
+      repository.invalidateReads(true)
+      repository.setSchema?.(new Schema(this.pageRepositorySchema(role)))
+    }
+    repository.query.resetFilters(binding.initialFilters)
+    repository.query.page = 1
+    return true
+  }
+
   refreshPageBindings(): void {
     if (!this.globalQueriesEnabled) return
     let changed = false
     for (const role of ["objects", "regions"] as const) {
       const repository = role === "objects" ? this.objectsRepository : this.regionsRepository
       if (!repository) continue
-      const key = JSON.stringify([this.activePageId, this.getPageBinding(role)])
-      if (key === this.pageBindingKeys[role]) continue
+      if (!this.applyPageBinding(role, repository, true)) continue
       changed = true
-      this.pageBindingKeys[role] = key
-      repository.invalidateReads(true)
-      repository.setSchema?.(new Schema(this.pageRepositorySchema(role)))
-      repository.query.resetFilters()
-      repository.query.page = 1
-      if (repository.loaded) { repository.objects.clear(); repository.reload({ initial: true }) }
+      if (repository.loaded || repository.hasStartedRead) {
+        repository.objects.clear()
+        repository.reload({ initial: true })
+      }
     }
     if (!changed) return
     this.startDatabaseAutoRefetch()
@@ -1174,6 +1186,7 @@ export class MapSVGMap {
     options = this.middlewares.run(MiddlewareType.MAP_LOAD, [options, { map: this }])
 
     this.regionsRepository = useRepository(this.globalQueriesEnabled ? this.pageRepositorySchema("regions") as any : options.database.schemas.regions, this)
+    if (this.globalQueriesEnabled) this.applyPageBinding("regions", this.regionsRepository)
     this.regionsRepository.init()
     // Turn off pagination for Regions:
     this.regionsRepository.query.update({ perpage: 0 })
@@ -1183,6 +1196,7 @@ export class MapSVGMap {
     }
 
     this.objectsRepository = useRepository(this.globalQueriesEnabled ? this.pageRepositorySchema("objects") as any : options.database.schemas.objects, this)
+    if (this.globalQueriesEnabled) this.applyPageBinding("objects", this.objectsRepository)
     this.objectsRepository.init()
     this.objectsRepository.query.update({
       perpage: options.database.pagination.on ? options.database.pagination.perpage : 0,
@@ -4127,6 +4141,7 @@ export class MapSVGMap {
           repo.query.removeFilter(filterField)
         }
 
+        repo.query.page = 1
         this.deselectAllRegions()
         repo.find()
       },
@@ -8834,14 +8849,6 @@ export class MapSVGMap {
     if (getTemplateHtml(this.options.templates.labelRegion, "labelRegion").indexOf("{{objects") !== -1) {
       this.setLabelsRegions()
     }
-    if (
-      this.options.filters.on &&
-      this.componentSource("filters") === "database" &&
-      this.controllers.filters &&
-      this.controllers.filters.hideFilters
-    ) {
-      this.controllers.filters.setFiltersCounter()
-    }
     this.hideLoadingMessage()
 
     this.updateFiltersState()
@@ -9761,14 +9768,6 @@ export class MapSVGMap {
     this.setGroups()
     if (this.options.labelsRegions.on) {
       this.setLabelsRegions()
-    }
-    if (
-      this.options.filters.on &&
-      this.componentSource("filters") === "regions" &&
-      this.controllers.filters &&
-      this.controllers.filters.hideFilters
-    ) {
-      this.controllers.filters.setFiltersCounter()
     }
     this.updateFiltersState()
     if (this.options.regionDataRules) this.reloadAllRegionStyles()

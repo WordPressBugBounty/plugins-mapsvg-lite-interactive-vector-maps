@@ -6,7 +6,7 @@ final class AiAgentClient
 {
     public const PROTOCOL = ['major'=>1,'minor'=>2,'executor'=>1];
     /** Generated TS settings contract advertised independently of plugin releases. */
-    public const OPTIONS_SCHEMA_VERSION = 2;
+    public const OPTIONS_SCHEMA_VERSION = 3;
     /** Server-owned client facts; reused unchanged for the entire turn. */
     public static function clientManifest(): array
     {

@@ -131,6 +131,13 @@ final class PageBindingQuery implements BatchAwareQueryResolver
             if (array_diff(array_keys($runtime), array('filters', 'search', 'searchField', 'searchFallback'))) throw new QueryRejected('invalid_params');
             if (isset($runtime['filters']) && !is_array($runtime['filters'])) throw new QueryRejected('invalid_params');
             if (isset($runtime['search']) && !is_string($runtime['search'])) throw new QueryRejected('invalid_params');
+            if (isset($runtime['filters'])) {
+                // The legacy planner uses a loose comparison with an empty
+                // string. Preserve false and numeric zero on PHP 7.4 and later.
+                $runtime['filters'] = array_map(static function ($value) {
+                    return $value === false || $value === 0 || $value === 0.0 ? '0' : $value;
+                }, $runtime['filters']);
+            }
             $rowsDisabled = !isset($params->field) && (!empty($params->schemaOnly)
                 || ($binding['disableOn']['emptyFilters'] && !self::hasRuntimeFilters($runtime)));
             $runtime['filterout'] = $binding['filterout'] ?? array();

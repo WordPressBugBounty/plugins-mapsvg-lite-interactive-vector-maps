@@ -122,6 +122,7 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
 
   path: string
   loaded: boolean
+  hasStartedRead = false
   schema?: Schema
   objects: ArrayIndexed<T>
   completeChunks: number
@@ -404,7 +405,10 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
     }
     request.bindingRead = true
     const pageId = this.map.activePageId || initialBindingPageId(this.map.options)
-    const binding = readPageBinding(this.map.options, role, pageId)
+    const { initialFilters: _initialFilters, ...binding } = readPageBinding(this.map.options, role, pageId)
+    // Named Page reads derive Region orphan visibility on the server.
+    const filters = { ...query.filters }
+    if (role === "regions") delete filters.includeOrphans
     const page = Math.max(1, Number(query.page) || 1)
     const params: Record<string, unknown> = {
       mapId: Number(this.map.id), pageId, role, page,
@@ -412,7 +416,7 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
       ...(request.schemaOnly ? { schemaOnly: true } : {}),
       ...(this.bindingSchemaRevision ? { schemaRevision: this.bindingSchemaRevision } : {}),
       ...(optionsField ? { field: optionsField } : {}),
-      runtime: { filters: query.filters || {}, search: query.search || "", searchField: query.searchField || "", searchFallback: Boolean(query.searchFallback) },
+      runtime: { filters, search: query.search || "", searchField: query.searchField || "", searchFallback: Boolean(query.searchFallback) },
       ...(this.map.inBackend ? { editorBinding: binding } : {}),
       ...(!this.map.inBackend && this.map.extras.publishedVersionId !== undefined ? { versionId: this.map.extras.publishedVersionId } : {}),
     }
@@ -487,6 +491,7 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
   }
 
   find(query?: Query | { [key: string]: any }, options?: FindOptions): JQueryDeferred<any> {
+    this.hasStartedRead = true
     const defer = jQuery.Deferred()
     defer.promise()
     const revision = ++this.readRevision

@@ -1,3 +1,5 @@
+import type { ContractPageBinding } from "./OptionsInterfaces/MapOptionsContract"
+
 export type BindingRole = "objects" | "regions"
 export type BindingOrder = Array<Record<string, "asc" | "desc">>
 export type PageBinding = {
@@ -5,6 +7,7 @@ export type PageBinding = {
   /** Explicit size override; null inherits Query.take. Absent retains legacy paging. */
   perPage?: number | null
   params?: Record<string, unknown>
+  initialFilters?: ContractPageBinding["initialFilters"]
   orderBy?: BindingOrder
   filterout?: Record<string, unknown>
   disableOn: { initialLoad: boolean; emptyFilters: boolean }

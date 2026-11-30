@@ -37,7 +37,16 @@ class CollectionController extends Controller
             $query->withCount = !$repo->schema->isRemote();
         }
 
-        $response = $repo->find($query);
+        try {
+            $response = $repo->find($query);
+        } catch (\InvalidArgumentException | \LengthException | \OverflowException $error) {
+            return static::render(['error' => $error->getMessage()], 400);
+        } catch (\MapSVG\DataLayer\Query\AdvancedQueryRequired $error) {
+            return static::render([
+                'error' => $error->getMessage(),
+                'reasons' => $error->reasons(),
+            ], 422);
+        }
         if ($includeInfo) {
             if ($repo->schema->isRemote()) {
                 $response['count'] = isset($response['count']) && is_int($response['count']) && $response['count'] >= 0 ? $response['count'] : null;
