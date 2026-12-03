@@ -31,6 +31,18 @@ class CollectionController extends Controller
         }
 
         $query = new Query($request->get_params());
+        $includeOrphans = filter_var($request['includeOrphans'] ?? $query->filters['includeOrphans'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        unset($query->filters['includeOrphans']);
+        if ($includeOrphans && !current_user_can('edit_posts')) {
+            return static::render(['error' => 'Collection editing access is required.'], 403);
+        }
+        if ($repo->schema->isLocal() && $repo->schema->hasSvgBinding() && $repo->schema->getField('orphaned')) {
+            if ($repo instanceof RegionsRepository) {
+                $query->filters['includeOrphans'] = $includeOrphans;
+            } elseif (!$includeOrphans && !array_key_exists('orphaned', $query->filterout)) {
+                $query->filterout['orphaned'] = 1;
+            }
+        }
         $includeInfo = filter_var($request['includeCollectionInfo'] ?? false, FILTER_VALIDATE_BOOLEAN);
         if ($includeInfo) {
             if (!current_user_can('edit_posts')) return static::render(['error' => 'Collection editing access is required.'], 403);

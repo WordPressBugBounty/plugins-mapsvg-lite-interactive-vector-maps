@@ -88,15 +88,11 @@ final class AppDraftController
                     $result = $store->saveSvg($mapId, $draftId, $revision, $params['source'], $params['svg'], $params['resetGeometry']);
                     break;
                 case 'svgSource':
-                    $store->get($mapId, $draftId);
-                    list($file, $geometry) = SVGFileController::readMapSource((string) ($params['source'] ?? ''));
-                    $result = ['source' => $file->relativeUrl, 'geometry' => $geometry];
-                    $registry = new SvgAssetRegistry();
-                    if ($registry->available()) {
-                        $row = $registry->importSource($file->relativeUrl);
-                        $result['source'] = $row['source'];
-                        $result['svgAsset'] = SvgAssetRegistry::selection($row);
+                    if ($revision < 1 || !is_string($params['source'] ?? null) || !is_string($params['pageId'] ?? null) || !is_string($params['stateId'] ?? null)
+                        || strlen($params['pageId']) > 120 || strlen($params['stateId']) > 160) {
+                        throw new \InvalidArgumentException('Draft revision, SVG source, Page and Scene are required.', 400);
                     }
+                    $result = $store->replaceSvg($mapId, $draftId, $revision, $params['source'], $params['pageId'], $params['stateId']);
                     break;
                 case 'previewRegionsSync':
                 case 'syncRegions':

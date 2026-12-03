@@ -435,6 +435,30 @@ final class AppDraftStore
         });
     }
 
+    /** Save the replacement source and its Region flag updates atomically. */
+    public function replaceSvg(int $mapId, int $draftId, int $revision, string $source, string $pageId, string $stateId): array
+    {
+        return AppSvgReferenceLock::run($this->db, function () use ($mapId, $draftId, $revision, $source, $pageId, $stateId) {
+            $draft = $this->get($mapId, $draftId);
+            if ($draft['revision'] !== $revision) throw new \RuntimeException('Draft revision conflict.', 409);
+            list($file, $geometry) = SVGFileController::readMapSource($source);
+            $registry = new SvgAssetRegistry($this->db);
+            // The reusable catalog entry owns its transaction, under the same SVG reference lease.
+            $source = $registry->available() ? $registry->importSource($file->relativeUrl)['source'] : $file->relativeUrl;
+            return $this->atomic(function () use ($mapId, $draftId, $revision, $source, $geometry, $pageId, $stateId, $registry) {
+                $this->lockApp($mapId);
+                $meta = $this->metadata($mapId, $draftId, $revision);
+                $draft = $this->get($mapId, $draftId);
+                $snapshot = $draft['snapshot'];
+                $snapshot['options'] = $registry->withSelection(array_merge($snapshot['options'], $geometry, ['source' => $source]));
+                $draft['snapshot'] = $snapshot;
+                (new AppRegionSync())->reconcileReplacement($draft, $pageId, $stateId);
+                $this->write($mapId, $draftId, $revision, self::snapshot($snapshot, $mapId), isset($meta['source_version_id']) ? (int) $meta['source_version_id'] : null);
+                return ['draft' => $this->get($mapId, $draftId)];
+            });
+        });
+    }
+
     /** Preview/apply use the same revision and source lease as SVG/draft writes. */
     public function syncRegions(int $mapId, int $draftId, int $revision, string $pageId, string $stateId, ?string $token = null, bool $cleanup = false): array
     {

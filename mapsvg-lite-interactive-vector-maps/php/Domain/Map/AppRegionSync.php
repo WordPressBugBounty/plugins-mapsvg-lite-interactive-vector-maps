@@ -2,14 +2,16 @@
 
 namespace MapSVG;
 
+use MapSVG\App\Data\Query\QueryRejected;
 use MapSVG\DataLayer\DataLayerFactory;
 use MapSVG\DataLayer\Mapping\SchemaRecordMapper;
 use MapSVG\DataLayer\SavedQuery\PageBindingQuery;
 use MapSVG\DataLayer\SavedQuery\PageBindingSource;
 use MapSVG\DataLayer\SavedQuery\QuerySchemaProjection;
 use MapSVG\DataLayer\Validation\RecordValidationService;
+use MapSVG\DataLayer\Workflow\RegionOrphanServiceFactory;
 
-/** Additive SVG sync and separate reviewed cleanup; caller owns the App/SVG lock and transaction. */
+/** SVG membership sync and separate reviewed cleanup; caller owns the App/SVG lock and transaction. */
 final class AppRegionSync
 {
     private $source;
@@ -17,8 +19,9 @@ final class AppRegionSync
     private $model;
     private $cleanupGuard;
     private $cleanupDelete;
+    private $changeOrphans;
 
-    public function __construct(?callable $source = null, ?callable $svg = null, ?callable $model = null, ?callable $cleanupGuard = null, ?callable $cleanupDelete = null)
+    public function __construct(?callable $source = null, ?callable $svg = null, ?callable $model = null, ?callable $cleanupGuard = null, ?callable $cleanupDelete = null, ?callable $changeOrphans = null)
     {
         $this->source = $source ?? static function (array $options, int $mapId, string $pageId): array {
             $map = new Map(['id' => $mapId, 'options' => $options]);
@@ -40,6 +43,10 @@ final class AppRegionSync
             $layer = DataLayerFactory::createV2(null, ['force' => true]);
             return \MapSVG\DataLayer\Relation\RegionOrphanDeleteServiceFactory::forSchema($layer, $schema)->deleteWithinTransaction($ids);
         };
+        $this->changeOrphans = $changeOrphans ?? static function (Schema $schema, array $ids, int $flag): int {
+            $layer = DataLayerFactory::createV2(null, ['force' => true]);
+            return RegionOrphanServiceFactory::forSchema($layer, $schema)->changeByIds($ids, $flag);
+        };
     }
 
     public function previewCleanup(array $draft, string $pageId, string $stateId): array
@@ -60,7 +67,7 @@ final class AppRegionSync
 
     private function prepareCleanup(array $draft, string $pageId, string $stateId): array
     {
-        $prepared = $this->prepare($draft, $pageId, $stateId);
+        $prepared = $this->prepare($draft, $pageId, $stateId, 'cleanup');
         $schema = $prepared['schema'];
         if (!$schema->getField('orphaned')) throw new \InvalidArgumentException('This Collection has no orphaned Region records.', 422);
         ($this->cleanupGuard)($schema, (int) $draft['map_id'], $pageId, $prepared['options']);
@@ -95,10 +102,13 @@ final class AppRegionSync
         if (!hash_equals($plan['token'], $token)) throw new \RuntimeException('The SVG, binding or Region records changed. Review the changes again.', 409);
         $mapper = new SchemaRecordMapper($prepared['schema']);
         $validation = new RecordValidationService();
+        $hasFlag = (bool) $prepared['schema']->getField('orphaned');
         $rows = [];
         foreach ($plan['additions'] as $row) {
             $validation->validate($prepared['schema'], $row, 'create');
-            $rows[] = $mapper->toStorage($row);
+            $stored = $mapper->toStorage($row);
+            if ($hasFlag) $stored['orphaned'] = 0;
+            $rows[] = $stored;
         }
         $inserted = 0;
         // Plain insert, never upsert/replace: a racing duplicate aborts the caller's
@@ -108,22 +118,50 @@ final class AppRegionSync
             if ($written !== count($chunk)) throw new \RuntimeException('Region records changed. Review the changes again.', 409);
             $inserted += $written;
         }
-        return ['inserted' => $inserted, 'collection' => $plan['collection']];
+        $this->applyFlags($prepared);
+        return ['inserted' => $inserted, 'restored' => $plan['restored'], 'marked' => $plan['marked'], 'collection' => $plan['collection']];
     }
 
-    private function prepare(array $draft, string $pageId, string $stateId): array
+    /** Reconcile existing rows when Replace applies a new SVG. Explicit Sync owns inserts. */
+    public function reconcileReplacement(array $draft, string $pageId, string $stateId): void
     {
+        $prepared = $this->prepare($draft, $pageId, $stateId, 'replace');
+        if ($prepared !== null) $this->applyFlags($prepared);
+    }
+
+    private function applyFlags(array $prepared): void
+    {
+        foreach ([0 => $prepared['restoreIds'], 1 => $prepared['markIds']] as $flag => $ids) {
+            if ($ids !== [] && ($this->changeOrphans)($prepared['schema'], $ids, $flag) !== count($ids)) {
+                throw new \RuntimeException('Region records changed. Review the changes again.', 409);
+            }
+        }
+    }
+
+    private function prepare(array $draft, string $pageId, string $stateId, string $operation = 'sync'): ?array
+    {
+        $replacement = $operation === 'replace';
         $options = json_decode(wp_json_encode($draft['snapshot']['options']), true);
         if (!is_array($options) || AppEngine::version($options) !== 9) throw new \InvalidArgumentException('Open a v9 draft before synchronizing Regions.', 400);
+        if ($replacement && $pageId === '') $pageId = PageBindingSource::defaultPageId($options);
         $options = self::sceneOptions($options, $pageId, $stateId);
         $binding = PageBindingQuery::binding($options, 'regions', $pageId);
-        $source = ($this->source)($options, (int) $draft['map_id'], $pageId);
+        try {
+            $source = ($this->source)($options, (int) $draft['map_id'], $pageId);
+        } catch (QueryRejected $error) {
+            if ($replacement) return null;
+            throw $error;
+        }
         $schema = $source['schema'];
         if (!$schema->isLocal() || !$schema->hasSvgBinding() || in_array($schema->type, ['api', 'post'], true)) {
+            if ($replacement) return null;
             throw new \InvalidArgumentException('Choose a local SVG Regions Collection in the Page Regions binding.', 422);
         }
+        $hasFlag = (bool) $schema->getField('orphaned');
+        if ($replacement && !$hasFlag) return null;
         $primary = $schema->getPrimaryKeyFieldName();
         if (!preg_match('/\A(?:var)?char\((\d+)\)/i', $schema->getField($primary)->db_type ?? '', $length)) {
+            if ($replacement) return null;
             throw new \InvalidArgumentException('SVG synchronization requires a text Region ID field.', 422);
         }
         $prefix = $options['regionPrefix'] ?? '';
@@ -132,27 +170,40 @@ final class AppRegionSync
         $candidates = self::regions($xml, $prefix, (int) $length[1]);
         $model = ($this->model)($schema);
         $existing = [];
-        $orphaned = 0;
+        $restoreIds = [];
+        $markIds = [];
         $select = [$primary];
-        if ($schema->getField('orphaned')) $select[] = 'orphaned';
+        if ($hasFlag) $select[] = 'orphaned';
         foreach (array_chunk(array_column($candidates, 'id'), 250) as $ids) {
             foreach ($model->findMany(['where' => [$primary => ['in' => $ids]], 'select' => $select, 'take' => 250]) as $row) {
                 $id = (string) $row[$primary];
                 if (!in_array($id, $ids, true)) throw new \RuntimeException('An existing Region ID differs from its SVG ID. Match the IDs exactly before synchronizing.', 409);
                 $existing[$id] = true;
-                if (!empty($row['orphaned'])) $orphaned++;
+                if (!empty($row['orphaned'])) $restoreIds[] = $id;
+            }
+        }
+        if ($operation !== 'cleanup' && $hasFlag) {
+            $where = ['orphaned' => 0];
+            if ($prefix !== '') $where[$primary] = ['startsWith' => $prefix];
+            foreach ($model->findMany(['where' => $where, 'select' => [$primary]]) as $row) {
+                $id = (string) $row[$primary];
+                if (!isset($existing[$id]) && ($prefix === '' || strpos($id, $prefix) === 0)) $markIds[] = $id;
             }
         }
         $additions = array_values(array_filter($candidates, static function ($row) use ($existing) { return !isset($existing[$row['id']]); }));
         $existingIds = array_keys($existing);
         sort($existingIds, SORT_STRING);
+        sort($restoreIds, SORT_STRING);
+        sort($markIds, SORT_STRING);
         $token = hash('sha256', serialize([(int) $draft['map_id'], (int) $draft['id'], (int) $draft['revision'], $pageId, $stateId,
             $binding, $source['query'], QuerySchemaProjection::revision($schema), $schema->zodSettings ?? null,
-            $options['source'], $prefix, hash('sha256', $xml), $existingIds, $additions]));
-        return ['schema' => $schema, 'model' => $model, 'options' => $options, 'candidates' => $candidates, 'plan' => [
+            $options['source'], $prefix, hash('sha256', $xml), $existingIds, $additions, $restoreIds, $markIds]));
+        return ['schema' => $schema, 'model' => $model, 'options' => $options, 'candidates' => $candidates,
+            'restoreIds' => $restoreIds, 'markIds' => $markIds, 'plan' => [
             'token' => $token, 'revision' => (int) $draft['revision'], 'pageId' => $pageId, 'stateId' => $stateId, 'prefix' => $prefix,
             'collection' => ['id' => (int) $schema->id, 'name' => $schema->name, 'title' => $schema->title ?: $schema->name],
-            'matched' => count($candidates), 'existing' => count($existing), 'orphaned' => $orphaned, 'additions' => $additions,
+            'matched' => count($candidates), 'existing' => count($existing),
+            'restored' => count($restoreIds), 'marked' => count($markIds), 'additions' => $additions,
         ]];
     }
 

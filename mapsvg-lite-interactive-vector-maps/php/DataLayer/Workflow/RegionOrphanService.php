@@ -70,6 +70,22 @@ final class RegionOrphanService
         }
     }
 
+    /** Update existing flags only. The caller owns the transaction and verifies the count. */
+    public function changeByIds(array $ids, int $orphaned): int
+    {
+        $table = self::quoteIdentifier($this->physicalTable);
+        $primary = self::quoteIdentifier($this->primaryKey);
+        $changed = 0;
+        foreach (array_chunk(self::ids($ids), $this->batchSize) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '%s'));
+            $sql = "UPDATE {$table} SET `orphaned` = %d WHERE `orphaned` = %d AND {$primary} IN ({$placeholders})";
+            $changed += $this->adapter->execute(
+                $this->adapter->prepare($sql, $orphaned, 1 - $orphaned, ...$chunk)
+            );
+        }
+        return $changed;
+    }
+
     public function count(string $prefix = ''): int
     {
         $sql = 'SELECT COUNT(*) FROM '

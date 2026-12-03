@@ -193,7 +193,7 @@ class Map extends Model implements \JsonSerializable
 				 */
 				$this->regions = RepositoryFactory::get($this->options['database']['schemas']["regions"]["name"]);
 			} else {
-				$regionsTableName = $this->options['database'] && $this->options['database']['regionsTableName'] ? $this->options['database']['regionsTableName'] : "regions_" . $this->id;
+				$regionsTableName = !empty($this->options['database']['regionsTableName']) ? $this->options['database']['regionsTableName'] : "regions_" . $this->id;
 				if ($regionsTableName) {
 					$this->regions = RepositoryFactory::get($regionsTableName);
 				}
