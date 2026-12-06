@@ -30,22 +30,27 @@ final class SchemaMutationService
     }
 
     /** @param callable $persist fn(Schema): mixed @return mixed */
-    public function create(Schema $schema, callable $persist)
+    public function create(Schema $schema, callable $persist, bool $requireNewTable = false)
     {
         SchemaSqlDefinition::validate($schema);
-        $plan = null;
+        $createdTable = false;
         if ($this->hasPhysicalTable($schema)) {
-            $plan = $this->tables->synchronize(
-                $schema,
-                null,
-                TableDiffPolicy::nonDestructive()
-            );
+            if ($requireNewTable) {
+                $this->tables->create($schema);
+                $createdTable = true;
+            } else {
+                $createdTable = $this->tables->synchronize(
+                    $schema,
+                    null,
+                    TableDiffPolicy::nonDestructive()
+                )->createsTable();
+            }
         }
 
         try {
             $result = call_user_func($persist, $schema);
         } catch (\Throwable $error) {
-            if ($plan !== null && $plan->createsTable()) {
+            if ($createdTable) {
                 try {
                     $this->tables->drop((string) $schema->getName());
                 } catch (\Throwable $cleanupError) {

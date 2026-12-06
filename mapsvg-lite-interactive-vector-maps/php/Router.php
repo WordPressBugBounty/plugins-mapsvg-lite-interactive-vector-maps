@@ -1096,9 +1096,7 @@ class Router
 			array(
 				'methods' => 'POST',
 				'callback' => '\MapSVG\SVGFileController::update',
-				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
+				'permission_callback' => '\MapSVG\SVGFileController::canUpdate',
 			)
 		));
 		register_rest_route('mapsvg/v1', $baseRoute . '/copy', array(

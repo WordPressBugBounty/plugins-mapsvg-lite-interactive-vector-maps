@@ -53,26 +53,22 @@ class File implements FileInterface
 
     public function convertServerPathToUrl($path)
     {
-        if (strpos($path, MAPSVG_MAPS_DIR) !== false) {
-            $expl = $this->getLastTwoFolders(MAPSVG_MAPS_DIR, DIRECTORY_SEPARATOR);
-            $parts = explode($expl, $path);
-            if (count($parts) > 1) {
-                $important_stuff = $parts[1];
-                $rel = wp_parse_url(MAPSVG_MAPS_URL);
-                $important_stuff = ltrim(str_replace("\\", "/", $important_stuff), "/");
-                return $rel["path"] . $important_stuff;
-            }
-        } else {
-            $expl = $this->getLastTwoFolders(MAPSVG_UPLOADS_DIR, DIRECTORY_SEPARATOR);
-            $parts = explode($expl, $path);
-            if (count($parts) > 1) {
-                $important_stuff = $parts[1];
-                $important_stuff = ltrim(str_replace("\\", "/", $important_stuff), "/");
-                $rel = wp_parse_url(MAPSVG_UPLOADS_URL);
-                return $rel["path"] . $important_stuff;
+        foreach ([[MAPSVG_UPLOADS_DIR, MAPSVG_UPLOADS_URL], [MAPSVG_MAPS_DIR, MAPSVG_MAPS_URL]] as [$folder, $url]) {
+            $root = realpath($folder);
+            foreach (array_filter([$folder, $root]) as $directory) {
+                if (self::isInside((string) $path, $directory)) {
+                    $relative = substr($path, strlen(rtrim($directory, DIRECTORY_SEPARATOR)) + 1);
+                    return rtrim((string) wp_parse_url($url, PHP_URL_PATH), '/') . '/' . str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+                }
             }
         }
         return '';
+    }
+
+    /** Both paths use local filesystem separators. The directory itself is excluded. */
+    public static function isInside(string $path, string $directory): bool
+    {
+        return $directory !== '' && strpos($path, rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) === 0;
     }
 
     protected function getLastTwoFolders($path, $separator)
@@ -85,25 +81,43 @@ class File implements FileInterface
 
     public function convertUrlToServerPath($url)
     {
-        $rel = wp_parse_url(MAPSVG_MAPS_URL);
-        if (strpos($url, $rel["path"]) !== false) {
-            $expl = $this->getLastTwoFolders(MAPSVG_MAPS_DIR, DIRECTORY_SEPARATOR);
-            $url = str_replace("/", DIRECTORY_SEPARATOR, $url);
-            $parts = explode($expl, $url);
-            if (count($parts) > 1) {
-                $important_stuff = $parts[1];
-                return MAPSVG_MAPS_DIR . $important_stuff;
-            }
-        } else {
-            $expl = $this->getLastTwoFolders(MAPSVG_UPLOADS_DIR, DIRECTORY_SEPARATOR);
-            $url = str_replace("/", DIRECTORY_SEPARATOR, $url);
-            $parts = explode($expl, $url);
-            if (count($parts) > 1) {
-                $important_stuff = $parts[1];
-                return MAPSVG_UPLOADS_DIR . $important_stuff;
-            }
+        $location = self::urlLocation($url);
+        if ($location === null || !$location[0]) {
+            return '';
         }
-        return '';
+        [$folder, $relative] = $location;
+        clearstatcache(true);
+        $root = realpath($folder);
+        $path = realpath($folder . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative));
+        return $root !== false && $path !== false && self::isInside($path, $root) && is_file($path) ? $path : '';
+    }
+
+    private static function urlLocation($url): ?array
+    {
+        if (!is_string($url) || strpos($url, "\0") !== false || strpos($url, '\\') !== false) {
+            return null;
+        }
+        $parts = wp_parse_url($url);
+        $path = $parts['path'] ?? '';
+        if (($path[0] ?? '') !== '/' || isset($parts['query']) || isset($parts['fragment'])
+            || isset($parts['user']) || preg_match('~//|/\.{1,2}(?:/|$)~', $path)) {
+            return null;
+        }
+        if (isset($parts['scheme']) && (!isset($parts['host']) || !in_array(strtolower($parts['scheme']), ['http', 'https'], true))) {
+            return null;
+        }
+        foreach ([[MAPSVG_UPLOADS_DIR, MAPSVG_UPLOADS_URL, 'uploads/'], [MAPSVG_MAPS_DIR, MAPSVG_MAPS_URL, '']] as [$folder, $urlRoot, $label]) {
+            $base = wp_parse_url($urlRoot);
+            $prefix = rtrim((string) ($base['path'] ?? ''), '/') . '/';
+            if ($prefix === '/' || strpos($path, $prefix) !== 0 || $path === $prefix) {
+                continue;
+            }
+            if (isset($parts['host']) && strcasecmp($parts['host'], $base['host'] ?? '') !== 0) {
+                continue;
+            }
+            return [$folder, substr($path, strlen($prefix)), $label];
+        }
+        return null;
     }
 
     public function setServerPath($path)
@@ -114,13 +128,8 @@ class File implements FileInterface
     public function setRelativeUrl($url)
     {
         $this->relativeUrl = $url;
-        $uploadsRelativeUrl = wp_parse_url(MAPSVG_UPLOADS_URL, PHP_URL_PATH);
-        $mapsRelativeUrl = wp_parse_url(MAPSVG_MAPS_URL, PHP_URL_PATH);
-        $this->pathShort = str_replace(array($uploadsRelativeUrl, $mapsRelativeUrl), '', $this->relativeUrl);
-        $rel = wp_parse_url(MAPSVG_UPLOADS_URL);
-        if (strpos($this->relativeUrl, $rel["path"]) !== false) {
-            $this->pathShort = "uploads/" . $this->pathShort;
-        }
+        $location = self::urlLocation($url);
+        $this->pathShort = $location === null ? $url : $location[2] . $location[1];
     }
 
     public function updateRelativeUrl()

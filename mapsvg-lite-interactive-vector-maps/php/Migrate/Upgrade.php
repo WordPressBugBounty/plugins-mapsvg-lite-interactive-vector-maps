@@ -8,6 +8,7 @@ namespace MapSVG;
  */
 class Upgrade
 {
+    public const RETRY_ACTION = 'mapsvg_retry_db_upgrade';
 
     protected $db;
 
@@ -18,39 +19,57 @@ class Upgrade
     }
 
     /**
-     * Retry failed upgrades after one hour, or immediately with admin dbUpgrade.
      * The pause belongs to this release; a newer plugin can retry independently.
      */
     function run()
     {
-        if (!$this->isForcedDbUpgrade() && $this->migrationBackoffActive()) {
+        if ($this->migrationBackoffActive()) {
             return;
         }
 
-        $dbVersion = $this->isSettingsTableExists() ? Options::get('db_version') : '1.0.0';
+        $this->runPendingMigrations();
+    }
 
+    public function showRetryNotice(): void
+    {
+        if (!current_user_can('manage_options') || !$this->migrationBackoffActive()) {
+            return;
+        }
+        ?>
+        <div class="notice notice-error">
+            <p><?php esc_html_e('MapSVG could not finish updating its database.', 'mapsvg'); ?></p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="<?php echo esc_attr(self::RETRY_ACTION); ?>">
+                <?php wp_nonce_field(self::RETRY_ACTION, '_wpnonce', false); ?>
+                <p><button class="button" type="submit"><?php esc_html_e('Retry database update', 'mapsvg'); ?></button></p>
+            </form>
+        </div>
+        <?php
+    }
 
-        // START common
-        // Allow forcing DB upgrade from the admin page even if it's done already.
-        // Properly sanitize and unslash the dbUpgrade parameter
-        if (is_admin()) {
-            if (isset($_GET['dbUpgrade'])) {
-                $dbVersion = sanitize_text_field(wp_unslash($_GET['dbUpgrade']));
-            } else {
-                $db = Database::get();
-                $schemaTableName = $db->mapsvg_prefix . "schema";
-                $schemaTableExists = $db->get_var('SHOW TABLES LIKE \'' . $schemaTableName . '\'');
-                if (!$schemaTableExists) {
-                    $dbVersion = "5.0.0";
-                }
-            }
+    /** An authorized retry skips the pause and resumes from the stored version. */
+    public function retry(): void
+    {
+        $nonce = $_POST['_wpnonce'] ?? null;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+            || !current_user_can('manage_options')
+            || !is_string($nonce)
+            || !wp_verify_nonce(wp_unslash($nonce), self::RETRY_ACTION)) {
+            wp_die(__('You are not allowed to retry MapSVG database updates.', 'mapsvg'), '', ['response' => 403]);
+            return;
         }
 
-        // END
+        $this->runPendingMigrations();
+        wp_safe_redirect(admin_url('plugins.php'));
+        exit;
+    }
 
+    private function runPendingMigrations(): void
+    {
+        $dbVersion = ($this->isSettingsTableExists() ? Options::get('db_version') : null) ?? '1.0.0';
 
         // Check if the current map version is outdated
-        if (is_null($dbVersion) || version_compare($dbVersion, MAPSVG_VERSION, '<')) {
+        if (version_compare($dbVersion, MAPSVG_VERSION, '<')) {
             // Get all migration files with version numbers higher than the current version
             $migrations = $this->getPendingMigrations($dbVersion);
 
@@ -75,11 +94,6 @@ class Upgrade
                 delete_transient($this->migrationBackoffKey());
             }
         }
-    }
-
-    private function isForcedDbUpgrade(): bool
-    {
-        return is_admin() && isset($_GET['dbUpgrade']);
     }
 
     private function migrationBackoffKey(): string

@@ -74,7 +74,7 @@ class SVGFileController extends Controller
 				if (!$metadata['geoCalibrated']) throw new \InvalidArgumentException('The Google overlay needs a valid MapSVG geoViewBox calibration. Download and edit a Google Map template.', 400);
 				if (!$metadata['googleOverlay']) throw new \InvalidArgumentException('The Google overlay needs its template screenshot background: mapsvg-google-map-background with positive dimensions and an embedded PNG image.', 400);
 			}
-			$file = $createNew ? $filesRepo->createUnique($file) : $filesRepo->create($file);
+			$file = $createNew || !self::canOverwriteUploads() ? $filesRepo->createUnique($file) : $filesRepo->create($file);
             $registry = new SvgAssetRegistry();
             if ($createNew && $registry->available()) $registered = $registry->metadata($registry->importSource($file->relativeUrl, $file->name));
 		} catch (\Exception $e) {
@@ -109,58 +109,48 @@ class SVGFileController extends Controller
 		throw new \Exception('Invalid createNew value.', 400);
 	}
 
-	/**
-	 * Merge the editor-supplied SVG path into the uploaded file array so the
-	 * file is written to the map's real location and maps can be looked up
-	 * by the stored svgFilePath.
-	 *
-	 * @param array       $uploadedFile PHP $_FILES item.
-	 * @param string|null $path         Map options.source / svgFilePath.
-	 * @return array
-	 */
-	public static function resolveUploadedFileData(array $uploadedFile, $path = null): array
+	private static function canOverwriteUploads(): bool
 	{
-		if (is_string($path) && $path !== '') {
-			$uploadedFile['relativeUrl'] = $path;
-		}
-		return $uploadedFile;
+		return current_user_can('edit_posts') && current_user_can('upload_files');
 	}
 
-	/**
-	 * Updates an SVG file
-	 * @param $request
-	 *
-	 * @return \WP_REST_Response
-	 * @throws \Exception
-	 */
+	public static function canUpdate($request): bool
+	{
+		$legacyApp = $request->get_param('mapsvg_legacy_app');
+		return $legacyApp ? AppDraftController::canEdit((int) $legacyApp) : self::canOverwriteUploads();
+	}
+
+	/** Update an existing uploads SVG, or delegate contextual legacy Save to the App store. */
 	public static function update($request)
 	{
-		$files = $request->get_file_params();
-		$filesRepo = new SVGFileRepository();
-		$path = $request->get_param('path');
-		$fileData = static::resolveUploadedFileData($files['file'], $path);
-		$file = new SVGFile($fileData);
-		$file->maybeSanitize(current_user_can('unfiltered_html'));
-        if (SvgAssetRegistry::managedSource((string) $file->relativeUrl) && !$request->get_param('mapsvg_legacy_app')) {
-            return self::render(['error' => 'SVG revisions are immutable. Open Edit SVG in the map editor to save a new revision.'], 409);
-        }
-        if ($request->get_param('mapsvg_legacy_app')) {
-            try {
-                $result = (new AppDraftStore())->saveLegacySvg((int) $request->get_param('mapsvg_legacy_app'), (string) $path, $file->body, (int) $request->get_param('mapsvg_legacy_version'), get_current_user_id());
-                return self::render($result);
-            } catch (\Throwable $error) { return self::render(['error' => $error->getMessage()], $error->getCode() ?: 500); }
-        }
-		$filesRepo->save($file);
-
-		$lookupPath = (is_string($path) && $path !== '') ? $path : $file->relativeUrl;
-		$previous = max(0, (int) $request->get_param('svgFileLastChanged'));
-		$regionSync = static::updateLastChanged($file, null, $lookupPath, $previous);
-
-		return self::render(array(
-			'status' => 'OK',
-			'svgFileLastChanged' => $regionSync['svgFileLastChanged'],
-			'regionSync' => $regionSync,
-		));
+		try {
+			$upload = $request->get_file_params()['file'] ?? null;
+			$source = $request->get_param('path');
+			if (!is_array($upload) || !is_string($source) || $source === '') {
+				throw new \InvalidArgumentException('Choose an SVG upload and an existing MapSVG source.', 400);
+			}
+			$legacyApp = $request->get_param('mapsvg_legacy_app');
+			$file = new SVGFile($legacyApp ? $upload : ['relativeUrl' => $source] + $upload);
+			if (!is_string($file->body) || $file->body === '') {
+				throw new \InvalidArgumentException('Choose a nonempty SVG upload.', 400);
+			}
+			if ($legacyApp) {
+				$result = (new AppDraftStore())->saveLegacySvg((int) $legacyApp, $source, $file->body,
+					(int) $request->get_param('mapsvg_legacy_version'), get_current_user_id());
+				return self::render($result);
+			}
+			if (SvgAssetRegistry::managedSource($source)) {
+				return self::render(['error' => 'SVG revisions are immutable. Open Edit SVG in the map editor to save a new revision.'], 409);
+			}
+			$file->maybeSanitize(current_user_can('unfiltered_html'));
+			(new SVGFileRepository())->save($file);
+			$previous = max(0, (int) $request->get_param('svgFileLastChanged'));
+			$regionSync = static::updateLastChanged($file, null, $source, $previous);
+			return self::render(array('status' => 'OK', 'svgFileLastChanged' => $regionSync['svgFileLastChanged'], 'regionSync' => $regionSync));
+		} catch (\Exception $error) {
+			$status = (int) $error->getCode();
+			return self::render(['error' => $error->getMessage()], $status >= 400 && $status <= 599 ? $status : 500);
+		}
 	}
 
 
@@ -173,11 +163,16 @@ class SVGFileController extends Controller
 	 */
 	public static function copy($request)
 	{
-		$filesRepo = new SVGFileRepository();
-		$file = new SVGFile(["relativeUrl" => $request['file']['path']]);
-		$file->maybeSanitize(current_user_can('unfiltered_html'));
-		$newFile = $filesRepo->copy($file);
-		return self::render(array('file' => $newFile));
+		try {
+			$path = $request['file']['path'] ?? null;
+			if (!is_string($path) || $path === '') {
+				throw new \InvalidArgumentException('Choose an existing SVG to copy.', 400);
+			}
+			$file = new SVGFile(['relativeUrl' => $path]);
+			return self::render(['file' => (new SVGFileRepository())->copy($file)]);
+		} catch (\Exception $error) {
+			return self::render(['error' => $error->getMessage()], 400);
+		}
 	}
 
 	/**

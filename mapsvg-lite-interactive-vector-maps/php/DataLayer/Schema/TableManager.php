@@ -35,6 +35,12 @@ final class TableManager
         return $this->definitions->fromSchema($schema);
     }
 
+    /** Create exclusively. MySQL rejects an existing table with the same name. */
+    public function create(Schema $schema): void
+    {
+        $this->adapter->execute($this->renderer->createTableSql($this->definitionFor($schema)));
+    }
+
     /** Inspect existing identifiers before any write, even when physical updates are skipped. */
     public function validateForWrite(Schema $schema): void
     {

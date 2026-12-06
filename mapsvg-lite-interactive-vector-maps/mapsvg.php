@@ -3,7 +3,7 @@
 Plugin Name: MapSVG - Vector maps, Google Maps, Image maps - with AI assistant
 Plugin URI: https://mapsvg.com
 Description: AI maps for WordPress. Create interactive SVG maps, image maps, floor plans and Google Maps from one prompt.
-Version: 9.0.16
+Version: 9.0.18
 MapSVG Distribution: lite
 MapSVG Add-on API: 2
 Requires at least: 5.0
@@ -39,7 +39,7 @@ if (!defined('MAPSVG_PLAN')) {
     define('MAPSVG_PLAN', 'mapsvg-lite');
 }
 /** MapSVG version number */
-define('MAPSVG_VERSION', '9.0.16');
+define('MAPSVG_VERSION', '9.0.18');
 /**
  * Stable PHP contract version for separately packaged paid add-ons.
  * Bump only for an incompatible add-on bootstrap/module API change.
@@ -216,6 +216,8 @@ class MapSVG
         WpCli::addWpCliCommands();
 
         $upgrader = new Upgrade();
+        add_action('admin_post_' . Upgrade::RETRY_ACTION, array($upgrader, 'retry'));
+        add_action('admin_notices', array($upgrader, 'showRetryNotice'));
         // Migrations may use WordPress pagination/permalink APIs. WP_Rewrite
         // does not exist while active plugin files or plugins_loaded run.
         // Activation after init can run immediately; normal boot runs before

@@ -138,11 +138,23 @@ class SchemaRepository extends Repository
 	 */
 	function create($schema)
 	{
+		return $this->createSchema($schema);
+	}
+
+	/** Track the inserted ID even if registry refresh fails after the catalog insert. */
+	public function createPrivateMapSchema(Schema $schema, ?int &$createdId): Schema
+	{
+		return $this->createSchema($schema, $createdId, true);
+	}
+
+	private function createSchema($schema, ?int &$createdId = null, bool $requireNewTable = false): Schema
+	{
 		if (!is_object($schema)) {
 			$schema = $this->newObject(SchemaSqlDefinition::input($schema));
 		}
 
 		$schema = clone $schema;
+		self::assertCollectionName($schema);
 
 		if (isset($schema->id)) {
 			unset($schema->id);
@@ -191,9 +203,12 @@ class SchemaRepository extends Repository
 
 		return $this->schemaMutations()->create(
 			$schema,
-			function (Schema $schema) {
-				return $this->schemaCatalog()->create($schema);
-			}
+			function (Schema $schema) use (&$createdId) {
+				$created = $this->schemaCatalog()->create($schema);
+				$createdId = (int) $created->id;
+				return $created;
+			},
+			$requireNewTable
 		);
 	}
 
@@ -224,6 +239,7 @@ class SchemaRepository extends Repository
 			$previous = new Schema($stored->getData());
 		}
 
+		self::assertCollectionName($schema);
 		$schema->ensureInternalFields();
 		SchemaSqlDefinition::validate($schema);
 		$this->validateRecordForWrite($schema, 'update');
@@ -256,8 +272,31 @@ class SchemaRepository extends Repository
 			throw new \Exception('Region data sources cannot be deleted.');
 		}
 
+		return $this->deleteSchema($schema);
+	}
+
+	/** Compensate a successful private Collection insert during failed map creation. */
+	public function rollbackPrivateMapSchema(int $id, int $mapId): void
+	{
+		$schema = $this->findById($id);
+		if ($schema && ($schema->name === 'regions_' . $mapId || $schema->name === 'objects_' . $mapId)) {
+			$this->deleteSchema($schema);
+		}
+	}
+
+	private static function assertCollectionName(Schema $schema): void
+	{
+		if (RepositoryFactory::isInternalSchemaName((string) $schema->getName())) {
+			throw new \InvalidArgumentException('This Collection name is reserved by MapSVG.', 400);
+		}
+	}
+
+	private function deleteSchema(Schema $schema)
+	{
+		self::assertCollectionName($schema);
+		$id = (int) $schema->id;
 		(new \MapSVG\DataLayer\Collection\CollectionReferenceGuard(Database::get()))
-			->assertUnreferenced((int) $schema->id);
+			->assertUnreferenced($id);
 
 		return $this->schemaMutations()->delete(
 			$schema,

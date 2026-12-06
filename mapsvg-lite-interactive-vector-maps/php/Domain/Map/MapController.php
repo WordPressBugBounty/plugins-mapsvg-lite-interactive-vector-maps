@@ -330,7 +330,11 @@ class MapController extends Controller
 
 		// Validate map data
 		try {
-			$map['options'] = Map::prepareOptionsForWrite(NewMapDefaults::apply(self::decodeOptionsForWrite($map['options']), $creationContext));
+			$options = self::decodeOptionsForWrite($map['options']);
+			$database = $options['database'] ?? [];
+			$options['database'] = is_array($database) || $database instanceof \stdClass ? (array) $database : [];
+			unset($options['database']['schemas'], $options['database']['regionsTableName'], $options['database']['objectsTableName']);
+			$map['options'] = Map::prepareOptionsForWrite(NewMapDefaults::apply($options, $creationContext));
 			self::validate($map);
 		} catch (\Exception $e) {
 			return self::render(["error" => $e->getMessage()], $e->getCode() ?: 400);
@@ -348,15 +352,12 @@ class MapController extends Controller
 				];
 		}
 
-// Create map and its two private schemas as one recoverable application-level operation.
+		// Create map and its two private schemas as one recoverable application-level operation.
 		$createdMap = null;
 		$createdSource = null;
 		$createdQueryIds = [];
 		$createdQueryFolderIds = [];
-		$regionsTableName = null;
-		$objectsTableName = null;
-		$regionsSchemaPreexisting = false;
-		$objectsSchemaPreexisting = false;
+		$createdSchemaIds = [];
 
 		try {
 			$map['options'][AppEngine::KEY] = 9;
@@ -368,78 +369,61 @@ class MapController extends Controller
 				'options' => $map['options'],
 				'version' => MAPSVG_VERSION
 			]);
-
-			// Define schemas and update model in DB.
-			if (!isset($createdMap->options['database'])
-				|| !isset($createdMap->options['database']['schemas'])) {
-				if (!isset($createdMap->options['database'])) {
-					$createdMap->options['database'] = [];
-				}
-				if (!isset($createdMap->options['database']['schemas'])) {
-					$createdMap->options['database']['schemas'] = [];
-				}
-
-				$regionsTableName = 'regions_' . $createdMap->id;
-				$objectsTableName = 'objects_' . $createdMap->id;
-
-				$createdMap->options['database']['schemas'] = [
-					'regions' => [
-						'objectNameSingular' => 'region',
-						'objectNamePlural' => 'regions',
-						'name' => $regionsTableName,
-						'type' => 'region',
-						'bindings' => Schema::defaultSvgBindings(),
-						'apiEndpoints' => [
-							['url' => 'regions/' . $regionsTableName, 'method' => 'GET', 'name' => 'index'],
-							['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
-							['url' => 'regions/' . $regionsTableName, 'method' => 'POST', 'name' => 'create'],
-							['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'PUT', 'name' => 'update'],
-							['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'DELETE', 'name' => 'delete'],
-							['url' => 'regions/' . $regionsTableName, 'method' => 'DELETE', 'name' => 'clear'],
-						],
-					],
-					'objects' => [
-						'objectNameSingular' => 'object',
-						'objectNamePlural' => 'objects',
-						'name' => $objectsTableName,
-						'type' => 'object',
-						'apiEndpoints' => [
-							['url' => 'objects/' . $objectsTableName, 'method' => 'GET', 'name' => 'index'],
-							['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
-							['url' => 'objects/' . $objectsTableName, 'method' => 'POST', 'name' => 'create'],
-							['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'PUT', 'name' => 'update'],
-							['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'DELETE', 'name' => 'delete'],
-							['url' => 'objects/' . $objectsTableName, 'method' => 'DELETE', 'name' => 'clear'],
-						],
-					],
-				];
-			} else {
-				$regionsTableName = isset($createdMap->options['database']['schemas']['regions']['name'])
-					? (string) $createdMap->options['database']['schemas']['regions']['name']
-					: null;
-				$objectsTableName = isset($createdMap->options['database']['schemas']['objects']['name'])
-					? (string) $createdMap->options['database']['schemas']['objects']['name']
-					: null;
+			if (empty($createdMap->id)) {
+				throw new \RuntimeException('Map creation did not return a map ID.');
 			}
 
-			if (!$regionsTableName || !$objectsTableName) {
-				throw new \RuntimeException('Map schemas are missing from map options.');
-			}
+			$regionsTableName = 'regions_' . $createdMap->id;
+			$objectsTableName = 'objects_' . $createdMap->id;
+			$createdMap->options['database']['schemas'] = [
+				'regions' => [
+					'objectNameSingular' => 'region',
+					'objectNamePlural' => 'regions',
+					'name' => $regionsTableName,
+					'type' => 'region',
+					'bindings' => Schema::defaultSvgBindings(),
+					'apiEndpoints' => [
+						['url' => 'regions/' . $regionsTableName, 'method' => 'GET', 'name' => 'index'],
+						['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
+						['url' => 'regions/' . $regionsTableName, 'method' => 'POST', 'name' => 'create'],
+						['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'PUT', 'name' => 'update'],
+						['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'DELETE', 'name' => 'delete'],
+						['url' => 'regions/' . $regionsTableName, 'method' => 'DELETE', 'name' => 'clear'],
+					],
+				],
+				'objects' => [
+					'objectNameSingular' => 'object',
+					'objectNamePlural' => 'objects',
+					'name' => $objectsTableName,
+					'type' => 'object',
+					'apiEndpoints' => [
+						['url' => 'objects/' . $objectsTableName, 'method' => 'GET', 'name' => 'index'],
+						['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
+						['url' => 'objects/' . $objectsTableName, 'method' => 'POST', 'name' => 'create'],
+						['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'PUT', 'name' => 'update'],
+						['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'DELETE', 'name' => 'delete'],
+						['url' => 'objects/' . $objectsTableName, 'method' => 'DELETE', 'name' => 'clear'],
+					],
+				],
+			];
 
 			/** @var SchemaRepository $schemaRepo */
 			$schemaRepo = RepositoryFactory::get('schema');
-			$regionsSchemaPreexisting = $schemaRepo->findByName($regionsTableName) !== null;
-			$objectsSchemaPreexisting = $schemaRepo->findByName($objectsTableName) !== null;
+			foreach ([$regionsTableName, $objectsTableName] as $name) {
+				$schemaRepo->createPrivateMapSchema(RepositoryFactory::getDefaultSchema($name), $createdSchemaIds[$name]);
+			}
 
 			$mapsRepository->update($createdMap);
 
-			// Create repos.
-			$createdMap->regions = RepositoryFactory::create($regionsTableName);
-			$createdMap->objects = RepositoryFactory::create($objectsTableName);
+			$createdMap->regions = RepositoryFactory::get($regionsTableName);
+			$createdMap->objects = RepositoryFactory::get($objectsTableName);
+			if (!$createdMap->regions || !$createdMap->objects) {
+				throw new \RuntimeException('Created Collection repositories could not be loaded.');
+			}
 			(new SchemaEditorDefaults())->seed($objectsTableName, $regionsTableName, (int) $createdMap->id);
 
 			// Load regions table from the SVG.
-			$createdMap->setRegionsTable();
+			$createdMap->setRegionsTable('', null, $createdMap->regions);
 			if (\MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()) {
 				\MapSVG\DataLayer\SavedQuery\PageBindingSource::createDefaults($createdMap, $createdQueryIds, $createdQueryFolderIds);
 				$mapsRepository->update($createdMap);
@@ -454,10 +438,7 @@ class MapController extends Controller
 				self::rollbackFailedCreate(
 					$mapsRepository,
 					$createdMap,
-					$regionsTableName,
-					$objectsTableName,
-					$regionsSchemaPreexisting,
-					$objectsSchemaPreexisting,
+					$createdSchemaIds,
 					$createdQueryIds,
 					$createdQueryFolderIds
 				);
@@ -465,7 +446,7 @@ class MapController extends Controller
 			// Keep the derivative if failed compensation left a Map row referring to it.
 			$removeSource = !$createdMap || empty($createdMap->id);
 			if (!$removeSource && $createdSource) {
-				try { $removeSource = $mapsRepository->findById((int) $createdMap->id) === null; }
+				try { $removeSource = empty($mapsRepository->findById((int) $createdMap->id)->id); }
 				catch (\Throwable $readError) { $removeSource = false; }
 			}
 			if ($removeSource) MapCreationSourceOptions::discard($createdSource);
@@ -486,35 +467,36 @@ class MapController extends Controller
 	/**
 	 * Best-effort compensation for a failed map create.
 	 *
-	 * Only schemas that did not exist before this create attempt are removed.
+	 * Only schema IDs inserted during this create attempt are removed.
 	 * The map row itself was created by this request, so it is hard-deleted.
 	 * Remove its Query references before deleting Queries and their source schemas.
 	 */
 	private static function rollbackFailedCreate(
 		$mapsRepository,
 		$map,
-		?string $regionsTableName,
-		?string $objectsTableName,
-		bool $regionsSchemaPreexisting,
-		bool $objectsSchemaPreexisting,
+		array $createdSchemaIds,
 		array $createdQueryIds,
 		array $createdQueryFolderIds
 	): void {
+		try {
+			$mapsRepository->delete((int) $map->id);
+			if (!empty($mapsRepository->findById((int) $map->id)->id)) {
+				throw new \RuntimeException('The failed map still exists.');
+			}
+		} catch (\Throwable $mapError) {
+			Logger::error(
+				'[MAP-CREATE-ROLLBACK map=' . (int) $map->id . '] '
+				. $mapError->getMessage()
+			);
+			return;
+		}
+
 		try {
 			(new DataToMapsRepository())->deleteByMapId((int) $map->id);
 		} catch (\Throwable $connectionError) {
 			Logger::error(
 				'[MAP-CREATE-ROLLBACK connections map=' . (int) $map->id . '] '
 				. $connectionError->getMessage()
-			);
-		}
-
-		try {
-			$mapsRepository->delete((int) $map->id);
-		} catch (\Throwable $mapError) {
-			Logger::error(
-				'[MAP-CREATE-ROLLBACK map=' . (int) $map->id . '] '
-				. $mapError->getMessage()
 			);
 		}
 
@@ -531,41 +513,13 @@ class MapController extends Controller
 			/** @var SchemaRepository $schemaRepo */
 			$schemaRepo = RepositoryFactory::get('schema');
 
-			$schemaCleanup = array(
-				array(
-					'name' => $objectsTableName,
-					'preexisting' => $objectsSchemaPreexisting,
-					'region' => false,
-				),
-				array(
-					'name' => $regionsTableName,
-					'preexisting' => $regionsSchemaPreexisting,
-					'region' => true,
-				),
-			);
-
-			foreach ($schemaCleanup as $item) {
-				$name = $item['name'];
-				if (!$name || !empty($item['preexisting'])) {
+			foreach (array_reverse($createdSchemaIds, true) as $name => $id) {
+				if (!$id) {
 					continue;
 				}
 
 				try {
-					$schema = $schemaRepo->findByName((string) $name);
-					if (!$schema) {
-						continue;
-					}
-
-					if (!empty($item['region'])) {
-						// Region schemas are protected from deletion while SVG-bound.
-						// This schema belongs exclusively to the failed create attempt.
-						$schema->setType('object');
-						// Null at the top level is omitted by partial catalog updates.
-						$schema->setBindings(['svg' => null]);
-						$schemaRepo->update($schema, true);
-					}
-
-					$schemaRepo->delete((int) $schema->id);
+					$schemaRepo->rollbackPrivateMapSchema($id, (int) $map->id);
 				} catch (\Throwable $schemaError) {
 					Logger::error(
 						'[MAP-CREATE-ROLLBACK schema=' . (string) $name . '] '

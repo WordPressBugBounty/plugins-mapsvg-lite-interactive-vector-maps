@@ -144,8 +144,7 @@ final class MapCopyService
                 $newMap = call_user_func($this->updateMap, $mapUpdate);
             }
 
-            // Query-bound Apps share global data resources when copied. Only
-            // unconverted v8 Apps own the former private-table copy workflow.
+            // Apps using saved Queries already share their data sources.
             $queryBound = !empty($sourceMap->options['scenes']);
             foreach ($sourceMap->options['scenes'] ?? array() as $page) foreach (array('objects', 'regions') as $role) {
                 if (in_array($page['dataBindings'][$role]['queryId'] ?? '', array('', 'getObjects', 'getRegions'), true)) $queryBound = false;
@@ -208,6 +207,13 @@ final class MapCopyService
             throw new \OutOfBoundsException(
                 'Map copy source schema not found: ' . $sourceObjectsName
             );
+        }
+
+        if ($fromObjectsSchema->type === 'post') {
+            // MapSVG keeps one Collection per WordPress post type. Its Region links
+            // reference the existing Regions Collection by name.
+            $this->updateBindings($toMap, $sourceRegionsSchema->name, $fromObjectsSchema->name);
+            return true;
         }
 
         foreach (array($targetRegionsName, $targetObjectsName) as $targetName) {
@@ -280,28 +286,7 @@ final class MapCopyService
                 $newObjectsSchema
             );
 
-            $mapUpdate = array(
-                'id' => $toMap->id,
-                'options' => $toMap->options,
-            );
-            if (!isset($mapUpdate['options']['database'])) {
-                $mapUpdate['options']['database'] = array();
-            }
-            $mapUpdate['options']['database']['regionsTableName']
-                = $newRegionsSchema->name;
-            $mapUpdate['options']['database']['objectsTableName']
-                = $newObjectsSchema->name;
-            if (!isset($mapUpdate['options']['database']['schemas'])) {
-                $mapUpdate['options']['database']['schemas'] = array();
-            }
-            $mapUpdate['options']['database']['schemas']['regions'] = array(
-                'name' => $newRegionsSchema->name,
-            );
-            $mapUpdate['options']['database']['schemas']['objects'] = array(
-                'name' => $newObjectsSchema->name,
-            );
-
-            call_user_func($this->updateMap, $mapUpdate);
+            $this->updateBindings($toMap, $newRegionsSchema->name, $newObjectsSchema->name);
             return true;
         } catch (\Throwable $error) {
             $recoveryErrors = array();
@@ -318,6 +303,19 @@ final class MapCopyService
 
             $this->rethrowWithRecovery($error, $recoveryErrors);
         }
+    }
+
+    /** @param mixed $map */
+    private function updateBindings($map, string $regionsName, string $objectsName): void
+    {
+        $options = $map->options;
+        $options['database']['regionsTableName'] = $regionsName;
+        $options['database']['objectsTableName'] = $objectsName;
+        $options['database']['schemas']['regions'] = array('name' => $regionsName);
+        $options['database']['schemas']['objects'] = array('name' => $objectsName);
+
+        $updated = call_user_func($this->updateMap, array('id' => $map->id, 'options' => $options));
+        $map->options = $updated->options;
     }
 
     /** @param mixed $map */

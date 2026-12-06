@@ -217,6 +217,8 @@ class SchemaController extends Controller
 		// Reject referenced Collections before clearing cron/sync or installation options.
 		try {
 			$schemaRepository->delete($schemaId);
+		} catch (\InvalidArgumentException $error) {
+			return new \WP_REST_Response(["data" => ["error" => $error->getMessage()]], 400);
 		} catch (\DomainException $error) {
 			return new \WP_REST_Response(["data" => ["error" => $error->getMessage()]], 409);
 		}

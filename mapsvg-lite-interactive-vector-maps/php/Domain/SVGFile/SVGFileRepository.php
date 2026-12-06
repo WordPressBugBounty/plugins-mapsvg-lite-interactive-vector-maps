@@ -16,12 +16,19 @@ class SVGFileRepository extends FilesRepository
 
     public function save($file)
     {
-        $path = $file->serverPath ? realpath($file->serverPath) : false;
-        $root = realpath(MAPSVG_UPLOADS_DIR);
-        if (SvgAssetRegistry::managedSource((string) $file->relativeUrl)
-            || ($path !== false && $root !== false && strpos($path, $root . DIRECTORY_SEPARATOR . 'svg-registry' . DIRECTORY_SEPARATOR) === 0)) {
+        if (SvgAssetRegistry::managedSource((string) $file->relativeUrl)) {
             throw new \RuntimeException('Registered SVG revisions cannot be overwritten.', 409);
         }
         return parent::save($file);
+    }
+
+    protected function writablePath(string $path, bool $mustExist = false): string
+    {
+        $destination = parent::writablePath($path, $mustExist);
+        $registry = realpath(MAPSVG_UPLOADS_DIR) . DIRECTORY_SEPARATOR . 'svg-registry';
+        if (File::isInside($destination, $registry)) {
+            throw new \RuntimeException('Registered SVG revisions cannot be overwritten.', 409);
+        }
+        return $destination;
     }
 }

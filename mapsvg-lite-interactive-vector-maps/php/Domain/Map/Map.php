@@ -98,10 +98,10 @@ class Map extends Model implements \JsonSerializable
 		} else {
 			// New repository objects have no ID yet. Creation assigns their private sources after insert.
 			if (!isset($this->options['database']['schemas']) && (int) $this->id > 0 && !$this->hasQuerySources()) {
-				$this->options['database']['schemas'] = [
-					"regions" => ["name" => "regions_" . $this->id],
-					"objects" => ["name" => "objects_" . $this->id]
-				];
+				foreach (['regions', 'objects'] as $role) {
+					$name = $this->options['database'][$role . 'TableName'] ?? '';
+					$this->options['database']['schemas'][$role]['name'] = is_string($name) && $name !== '' ? $name : $role . '_' . $this->id;
+				}
 			}
 		}
 
@@ -588,9 +588,10 @@ class Map extends Model implements \JsonSerializable
 	 * @return array{orphanedMarked: int, orphanedRestored: int, inserted: int, orphanedCount: int}
 	 * @throws \Exception
 	 */
-	function setRegionsTable($prefix = '', $updateTitles = null)
+	function setRegionsTable($prefix = '', $updateTitles = null, $regionsRepo = null)
 	{
-		$regionsSchema = $this->getRegions()->getSchema();
+		$regionsRepo = $regionsRepo ?? $this->getRegions();
+		$regionsSchema = $regionsRepo->getSchema();
 		// SVG sync targets the schema with bindings.svg (legacy: type === region).
 		if (!$regionsSchema->hasSvgBinding()) {
 			Logger::error(
@@ -644,7 +645,7 @@ class Map extends Model implements \JsonSerializable
 		$regionTitlesFromSvg = array();
 		$regions_assoc = array();
 
-		$db_types = $this->getRegions()->getSchema()->getFieldTypes();
+		$db_types = $regionsSchema->getFieldTypes();
 		$db_types = array_flip($db_types);
 
 		$status_field = isset($db_types['status']);
@@ -689,7 +690,6 @@ class Map extends Model implements \JsonSerializable
 		sort($regionTitlesFromSvg);
 
 		// Compare SVG regions to DB (including already orphaned rows)
-		$regionsRepo = $this->getRegions();
 		$resp = $regionsRepo->find(new Query(array(
 			'perpage' => 0,
 			'filters' => array('includeOrphans' => 1),

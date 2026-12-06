@@ -15,10 +15,10 @@ class SVGFile extends File
 		// Check for path traversal / extension on existing file references
 		if (isset($file['relativeUrl'])) {
 			$relativePath = $file['relativeUrl'];
-			if (strpos($relativePath, '../') !== false || strpos($relativePath, '..\\') !== false) {
-				throw new \Exception('Invalid file path: path traversal detected', 400);
+			if (!is_string($relativePath) || strpos($relativePath, "\0") !== false) {
+				throw new \InvalidArgumentException('Invalid SVG file path.', 400);
 			}
-			$this->assertSvgFileName(basename((string) $relativePath));
+			$this->assertSvgFileName(basename($relativePath));
 		}
 
 		// Uploads: controller passes the inner $_FILES part (name, tmp_name, type, ...).
@@ -35,6 +35,12 @@ class SVGFile extends File
 		}
 
 		parent::__construct($file);
+	}
+
+	public function convertUrlToServerPath($url)
+	{
+		$path = parent::convertUrlToServerPath($url);
+		return strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'svg' ? $path : '';
 	}
 
 	/**

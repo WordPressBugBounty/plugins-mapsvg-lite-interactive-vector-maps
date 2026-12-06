@@ -9,11 +9,17 @@ namespace MapSVG;
 class RepositoryFactory
 {
   private const INTERNAL_SCHEMA_NAMES = ['map', 'schema', 'token', 'log', 'postType', 'import_settings'];
+  private const INTERNAL_TABLE_NAMES = [
+    'maps', 'tokens', 'settings', 'logs', 'r2o', 'data_to_maps',
+    'import_logs', 'geocoding_cache', 'saved_queries', 'query_folders', 'swap_journal',
+    'map_drafts', 'map_versions', 'map_live_versions', 'svg_assets', 'svg_asset_revisions',
+    'ai_chats', 'ai_messages',
+  ];
 
   /** Reserved repositories are available to server code, never through collection REST routes. */
   public static function isInternalSchemaName(string $name): bool
   {
-    foreach (self::INTERNAL_SCHEMA_NAMES as $reserved) {
+    foreach (array_merge(self::INTERNAL_SCHEMA_NAMES, self::INTERNAL_TABLE_NAMES) as $reserved) {
       if (strcasecmp($name, $reserved) === 0) return true;
     }
     return false;
