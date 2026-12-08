@@ -11,11 +11,15 @@ class TokenController extends Controller
 	 */
 	public static function index()
 	{
-		$tokenRepo = RepositoryFactory::get("token");
-		// Fetch all tokens from the database
-		$tokens = $tokenRepo->find();
-		// Return the masked tokens in the response
-		return new \WP_REST_Response($tokens, 200);
+		try {
+			$tokens = SupportTokenStorage::exists()
+				? RepositoryFactory::get("token")->find()
+				: ['items' => [], 'page' => 1, 'take' => 0, 'perpage' => 0, 'hasMore' => false];
+			return new \WP_REST_Response($tokens, 200);
+		} catch (\Throwable $error) {
+			Logger::error('MapSVG support token listing failed: ' . get_class($error));
+			return new \WP_REST_Response(['error' => 'Could not load support access tokens.'], 500);
+		}
 	}
 
 	/**
@@ -26,42 +30,46 @@ class TokenController extends Controller
 	 */
 	public static function create($request)
 	{
-		if (!isset($request["token"])) {
+		$input = $request['token'] ?? null;
+		if ($input === null) {
 			return new \WP_REST_Response(['error' => 'Token is required'], 400);
 		}
-		if (!isset($request["token"]["accessRights"])) {
+		if (!is_array($input) || !is_array($input['accessRights'] ?? null)) {
 			return new \WP_REST_Response(['error' => 'Token accessRights is required'], 400);
 		}
-		$tokenRepo = RepositoryFactory::get("token");
-		$accessRights = $request["token"]['accessRights'];
-		array_walk_recursive($accessRights, function (&$item) {
-			if ($item === 'true') {
-				$item = true;
-			} elseif ($item === 'false') {
-				$item = false;
+		$accessRights = $input['accessRights'];
+		array_walk_recursive($accessRights, static function (&$item) {
+			if ($item === 'true' || $item === 'false') {
+				$item = $item === 'true';
 			}
 		});
-		$token = new Token(["accessRights" => $accessRights]);
-		$rawToken = $token->getRawToken();
-		$savedToken = $tokenRepo->create($token);
-		$savedToken->token = $rawToken;
 
-		// Enable debug logging if the token has logs access rights
-		// if ($savedToken->hasPermission('logs')) {
-		// 	$logConfig = new LogConfig();
-		// 	if (!$logConfig->isEnabled()) {
-		// 		$logConfig->enable();
-		// 	}
-		// }
-
-		if ($savedToken->hasPermission("wp")) {
-			self::createUser($rawToken);
-		}
-
-		if ($savedToken) {
-			return new \WP_REST_Response(["token" => $savedToken], 201);
-		} else {
-			return new \WP_REST_Response(['error' => 'Failed to create token'], 500);
+		$tokenRepo = null;
+		$savedToken = null;
+		try {
+			if (!SupportTokenStorage::ensure()) {
+				return new \WP_REST_Response(['error' => 'Could not initialize support token storage.'], 500);
+			}
+			$tokenRepo = RepositoryFactory::get('token');
+			$savedToken = $tokenRepo->create(new Token(['accessRights' => $accessRights]));
+			if (!$savedToken instanceof Token || !$savedToken->getId()) {
+				return new \WP_REST_Response(['error' => 'Could not save the support access token.'], 500);
+			}
+			if ($savedToken->hasPermission('wp') && !self::createUser($savedToken->getRawToken())) {
+				$tokenRepo->delete($savedToken->getId());
+				return new \WP_REST_Response(['error' => 'Could not prepare the WordPress support account.'], 500);
+			}
+			return new \WP_REST_Response(['token' => $savedToken], 201);
+		} catch (\Throwable $error) {
+			if ($savedToken instanceof Token && $savedToken->getId()) {
+				try {
+					$tokenRepo->delete($savedToken->getId());
+				} catch (\Throwable $cleanupError) {
+					Logger::error('MapSVG support token cleanup failed: ' . get_class($cleanupError));
+				}
+			}
+			Logger::error('MapSVG support token creation failed: ' . get_class($error));
+			return new \WP_REST_Response(['error' => 'Could not create the support access token.'], 500);
 		}
 	}
 
@@ -151,7 +159,7 @@ class TokenController extends Controller
 		// If user doesn't exist, we don't need to do anything
 	}
 
-	private static function createUser($password)
+	private static function createUser($password): bool
 	{
 		$userName = "mapsvg";
 		$userEmail = "support@mapsvg.com";
@@ -165,7 +173,7 @@ class TokenController extends Controller
 				$user_id = wpmu_create_user($userName, $random_password, $userEmail);
 				if ($user_id) {
 					// Add user to the current site as an administrator
-					add_user_to_blog(get_current_blog_id(), $user_id, 'administrator');
+					return add_user_to_blog(get_current_blog_id(), $user_id, 'administrator') === true;
 				}
 			} else {
 				// For single site, use wp_insert_user
@@ -179,7 +187,7 @@ class TokenController extends Controller
 			}
 
 			if (is_wp_error($user_id)) {
-				return self::render(["error" => $user_id->get_error_message()], 400);
+				return false;
 			}
 		} else {
 			$user_id_to_update = is_int($userNameExists) ? $userNameExists : (is_int($userEmailExists) ? $userEmailExists : null);
@@ -192,12 +200,12 @@ class TokenController extends Controller
 				);
 				$result = wp_update_user($userdata);
 				if (is_wp_error($result)) {
-					return self::render(["error" => $result->get_error_message()], 400);
+					return false;
 				}
 				$user_id = $user_id_to_update;
 			}
 		}
 
-		return $user_id;
+		return !empty($user_id);
 	}
 }

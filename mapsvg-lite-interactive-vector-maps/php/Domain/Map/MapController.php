@@ -332,8 +332,14 @@ class MapController extends Controller
 		try {
 			$options = self::decodeOptionsForWrite($map['options']);
 			$database = $options['database'] ?? [];
-			$options['database'] = is_array($database) || $database instanceof \stdClass ? (array) $database : [];
-			unset($options['database']['schemas'], $options['database']['regionsTableName'], $options['database']['objectsTableName']);
+			$database = is_array($database) || $database instanceof \stdClass ? (array) $database : [];
+			unset($database['schemas'], $database['regionsTableName'], $database['objectsTableName']);
+			if ($database === []) {
+				// Let the Map model apply its defaults when no database settings remain.
+				unset($options['database']);
+			} else {
+				$options['database'] = $database;
+			}
 			$map['options'] = Map::prepareOptionsForWrite(NewMapDefaults::apply($options, $creationContext));
 			self::validate($map);
 		} catch (\Exception $e) {

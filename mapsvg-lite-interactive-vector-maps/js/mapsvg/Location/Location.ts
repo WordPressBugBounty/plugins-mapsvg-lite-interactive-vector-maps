@@ -62,7 +62,7 @@ export class GeoPoint {
   ) {
     let _lat, _lng
     if (typeof lat === "object") {
-      if (lat.lat && lat.lng) {
+      if ((lat.lat || lat.lat === 0) && (lat.lng || lat.lng === 0)) {
         _lat = parseFloat(lat.lat + "")
         _lng = parseFloat(lat.lng + "")
       } else {

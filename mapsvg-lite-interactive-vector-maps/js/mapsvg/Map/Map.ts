@@ -50,6 +50,7 @@ import utils, {
   isPhone,
   isRemoteUrl,
   isTablet,
+  mergeMapOptions,
   sameDomain,
   splitObjectAndField,
   ucfirst,
@@ -810,7 +811,10 @@ export class MapSVGMap {
       contextName: "map",
       map: this,
     })
-    this.options = <MapOptions>deepMerge(deepMerge({}, DefaultOptions, this.directoryModule()?.defaults ?? {}), mapParams.options)
+    this.options = <MapOptions>mergeMapOptions(
+      deepMerge({}, DefaultOptions, this.directoryModule()?.defaults ?? {}),
+      mapParams.options,
+    )
     const normalizedNodes = normalizeNodesOptions(this.options as MapOptions & Record<string, any>)
     this.options.nodes = normalizedNodes.nodes
     this.options.scenes = normalizedNodes.scenes
@@ -991,12 +995,12 @@ export class MapSVGMap {
             // The resolver returns a complete canonical options snapshot.
             // Rebuild from defaults + snapshot so keys removed in the draft do
             // not survive from the saved server object through deep-merge.
-            this.options = <MapOptions>deepMerge(
+            this.options = <MapOptions>mergeMapOptions(
               deepMerge({}, DefaultOptions, this.directoryModule()?.defaults ?? {}),
               resolvedPrefetchedOptions,
             )
           } else {
-            deepMerge(this.options, mapData.options)
+            mergeMapOptions(this.options, mapData.options)
           }
 
           // Constructor normalization uses default options before the server
@@ -6167,50 +6171,44 @@ export class MapSVGMap {
     }
 
     if (this.googleMaps.map) {
-      const lats = []
-      const lngs = []
+      const locations = dbObjects.flatMap((object) => {
+        const point = object.getData().location?.geoPoint
+        return Number.isFinite(point?.lat) && Number.isFinite(point?.lng)
+          ? [{ object, point }]
+          : []
+      })
+      if (locations.length === 0) return
 
-      if (dbObjects.length > 1) {
-        dbObjects.forEach((object) => {
-          if (object.getData().location && object.getData().location.geoPoint) {
-            lats.push(object.getData().location.geoPoint.lat)
-            lngs.push(object.getData().location.geoPoint.lng)
-          }
-        })
-
-        // calc the min and max lng and lat
-        const minlat = Math.min.apply(null, lats),
-          maxlat = Math.max.apply(null, lats)
-        const minlng = Math.min.apply(null, lngs),
-          maxlng = Math.max.apply(null, lngs)
-
-        const bbox = new google.maps.LatLngBounds(
-          { lat: minlat, lng: minlng },
-          { lat: maxlat, lng: maxlng },
-        )
-        const fitTargets = dbObjects.flatMap((object) => {
-          const marker = object.get("location")?.marker
-          return marker ? [marker] : []
-        })
-        this.googleMaps.map.fitBounds(bbox, this.getGoogleMapsFitPadding([
-          ...fitTargets, ...this.markersClusters,
-        ]))
-      } else {
-        if (
-          dbObjects[0].getData().location &&
-          dbObjects[0].getData().location.geoPoint.lat &&
-          dbObjects[0].getData().location.geoPoint.lng
-        ) {
-          const coords = {
-            lat: dbObjects[0].getData().location.geoPoint.lat,
-            lng: dbObjects[0].getData().location.geoPoint.lng,
-          }
-          if (this.googleMaps.map) {
-            this.googleMaps.map.setCenter(coords)
-            this.googleMaps.map.setZoom(this.options.fitSingleMarkerZoom)
-          }
-        }
+      const { point: first } = locations[0]
+      let south = first.lat
+      let north = first.lat
+      let west = first.lng
+      let east = first.lng
+      for (const { point } of locations) {
+        south = Math.min(south, point.lat)
+        north = Math.max(north, point.lat)
+        west = Math.min(west, point.lng)
+        east = Math.max(east, point.lng)
       }
+
+      if (south === north && west === east) {
+        const requestedZoom = parseFloat(String(this.options.fitSingleMarkerZoom))
+        const zoom = Number.isFinite(requestedZoom) ? requestedZoom : DefaultOptions.fitSingleMarkerZoom
+        const { min, max } = this.getZoomRange()
+        this.googleMaps.map.setCenter({ lat: first.lat, lng: first.lng })
+        this.googleMaps.map.setZoom(Math.min(max, Math.max(min, zoom)))
+        return
+      }
+
+      const bbox = new google.maps.LatLngBounds({ lat: south, lng: west }, { lat: north, lng: east })
+      const fitTargets = locations.flatMap(({ object }) => {
+        const marker = object.get("location")?.marker
+        return marker ? [marker] : []
+      })
+      this.googleMaps.map.fitBounds(
+        bbox,
+        this.getGoogleMapsFitPadding([...fitTargets, ...this.markersClusters]),
+      )
     } else {
       if (hasRuntimeFeature("clustering") && this.options.clustering.on) {
         const arr = []

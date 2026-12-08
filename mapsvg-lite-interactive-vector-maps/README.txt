@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.1.5
-Stable tag: 9.0.18
+Stable tag: 9.0.19
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -105,6 +105,13 @@ You can report security bugs through the Patchstack Vulnerability Disclosure Pro
 
 == Changelog ==
 
+= 9.0.19 =
+* Lite: Fixed creating maps when saved options are missing database defaults.
+* Lite: Fixed creating support access tokens.
+* Lite: Fixed opening the Old Editor for maps with a saved search filter.
+* Lite: Google Maps now stays centered at a usable zoom when fitting a single location.
+* Update Lite to 9.0.19, including on installations with a paid add-on.
+
 = 9.0.18 =
 * Lite: Fixed duplicating maps that use a WordPress post type.
 * Lite: Improved security when creating maps and retrying database upgrades.
@@ -134,6 +141,7 @@ You can report security bugs through the Patchstack Vulnerability Disclosure Pro
 * Update Lite to 9.0.14, including on installations with a paid add-on.
 
 = 9.0.13 =
+* Paid add-ons and Demo, 8 December 2026: Fixed Google Maps zoom when fitting a single location on maps using the v8 engine. Update the add-on to 9.0.13 and Lite to 9.0.19 for the fixes in both engines.
 
 * Lite: Fixed older maps failing to load when a saved sort field no longer exists.
 * Lite: Fixed the clear button on single-select map filters.
@@ -193,6 +201,7 @@ You can report security bugs through the Patchstack Vulnerability Disclosure Pro
 * Minor bugfix.
 
 = 9.0.1 =
+* Starter, Plus, Pro, Elite and Envato legacy upgrade bridge, 8 December 2026: WordPress stays reachable after an unsuccessful recovery so administrators can review the error and deactivate the bridge. This fix is included in the 9.0.1 upgrade bridge.
 * **Lite**: Fixed “Clean orphan region records” failing with a JavaScript permission error.
 
 = 9.0.0 =
