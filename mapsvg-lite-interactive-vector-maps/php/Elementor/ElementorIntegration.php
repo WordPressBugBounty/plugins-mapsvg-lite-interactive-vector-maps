@@ -17,6 +17,7 @@ class ElementorIntegration
 	{
 		add_action('elementor/widgets/register', array($this, 'registerWidget'));
 		add_action('elementor/elements/categories_registered', array($this, 'registerCategory'));
+		add_action('elementor/frontend/after_enqueue_styles', array($this, 'enqueueWidgetStyles'));
 		add_action('elementor/preview/enqueue_scripts', array($this, 'enqueuePreviewAssets'));
 		add_action('elementor/editor/after_enqueue_styles', array($this, 'enqueueEditorStyles'));
 	}
@@ -46,6 +47,12 @@ class ElementorIntegration
 				'icon'  => 'fa fa-map',
 			)
 		);
+	}
+
+	public function enqueueWidgetStyles(): void
+	{
+		// The shortcode's percentage padding needs a definite width on the wrapping flex item.
+		wp_add_inline_style('elementor-frontend', '.elementor-widget-mapsvg{width:var(--container-widget-width, 100%);}');
 	}
 
 	/**

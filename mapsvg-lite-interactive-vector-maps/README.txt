@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.1.5
-Stable tag: 9.0.19
+Stable tag: 9.0.20
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -105,12 +105,18 @@ You can report security bugs through the Patchstack Vulnerability Disclosure Pro
 
 == Changelog ==
 
+= 9.0.20 =
+* Fix (All plans, Lite core): Fixed empty Ask MapSVG responses when PHP output compression interfered with AI streaming. The editor now displays the server's error when a reply cannot be delivered.
+* Fix (All plans, Lite core): Fixed MapSVG widget height in Elementor containers with wrapping enabled on mobile. Maps keep their space in the page layout.
+* Release: MapSVG Lite, the eight regular paid add-ons, and the playground Demo use the same 9.0.20 version.
+
 = 9.0.19 =
 * Lite: Fixed creating maps when saved options are missing database defaults.
 * Lite: Fixed creating support access tokens.
 * Lite: Fixed opening the Old Editor for maps with a saved search filter.
 * Lite: Google Maps now stays centered at a usable zoom when fitting a single location.
 * Update Lite to 9.0.19, including on installations with a paid add-on.
+* Paid add-ons and Demo: Update to 9.0.19 to match Lite. This release includes the Google Maps single-location zoom fix on maps using the v8 engine.
 
 = 9.0.18 =
 * Lite: Fixed duplicating maps that use a WordPress post type.

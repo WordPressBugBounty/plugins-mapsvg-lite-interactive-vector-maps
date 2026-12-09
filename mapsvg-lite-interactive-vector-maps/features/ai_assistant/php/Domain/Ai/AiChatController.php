@@ -8,13 +8,13 @@ class AiChatController extends Controller
     {
         $params=$request->get_json_params();if(!is_array($params))$params=$request->get_params();
         $stream=!isset($params['stream'])||(bool)$params['stream'];$text='';$failed=false;$errorMessage='';$status=200;$leaseKey=null;$owner=wp_generate_uuid4();
-        if($stream)self::beginSse();
         $emit=static function(array $event)use($stream,&$text,&$failed):void {
             if(($event['type']??'')==='text_delta')$text.=(string)($event['text']??'');
             if(($event['type']??'')==='error')$failed=true;
             if($stream)self::sseEmit($event);
         };
         try {
+            if($stream)self::beginSse();
             if(!is_user_logged_in()||!current_user_can('edit_posts'))throw new \RuntimeException('You cannot use AI chat.',403);
             $messages=self::normalizeMessages($params['messages']??null);
             if(!$messages)throw new \InvalidArgumentException('messages are required',400);
@@ -201,26 +201,44 @@ class AiChatController extends Controller
 
 	private static function beginSse(): void
 	{
-		while (ob_get_level() > 0) {
-			ob_end_flush();
-		}
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		@ini_set('zlib.output_compression', '0');
 		if (function_exists('apache_setenv')) {
 			// phpcs:ignore
 			@apache_setenv('no-gzip', '1');
 		}
+
+		// Discard pending output before it can commit WordPress's JSON headers.
+		while ($buffer = ob_get_status()) {
+			if (!(($buffer['flags'] ?? 0) & PHP_OUTPUT_HANDLER_REMOVABLE) || !ob_end_clean()) {
+				break;
+			}
+		}
+
+		if (headers_sent()) {
+			Logger::error('AI chat SSE setup failed: response headers were already sent.');
+			throw new \RuntimeException('WordPress sent response headers before AI chat could start. Check the MapSVG logs and server output settings.');
+		}
+
+		status_header(200);
+		header_remove('Content-Length');
+		header('Content-Type: text/event-stream; charset=utf-8');
+		header('Cache-Control: no-cache, no-store, no-transform');
+		// Apache mod_deflate can replace "identity" with gzip under FastCGI.
+		header('Content-Encoding: none');
+		header('X-Accel-Buffering: no');
+
+		if (ob_get_level() > 0) {
+			Logger::error('AI chat SSE setup failed: an active PHP output buffer could not be removed.');
+			if (($buffer['flags'] ?? 0) & PHP_OUTPUT_HANDLER_CLEANABLE) {
+				ob_clean();
+			}
+			throw new \RuntimeException('A PHP output buffer blocked AI chat streaming. Check the MapSVG logs and server output settings.');
+		}
+
 		ignore_user_abort(true);
 		if (function_exists('set_time_limit')) {
 			set_time_limit(0);
-		}
-
-		if (!headers_sent()) {
-			status_header(200);
-			header('Content-Type: text/event-stream; charset=utf-8');
-			header('Cache-Control: no-cache, no-transform');
-			header('Connection: keep-alive');
-			header('X-Accel-Buffering: no');
 		}
 
 		echo ':' . str_repeat(' ', 2048) . "\n\n";
@@ -233,6 +251,11 @@ class AiChatController extends Controller
 	private static function sseEmit(array $payload): void
 	{
 		echo 'data: ' . wp_json_encode($payload) . "\n\n";
+		// A non-removable buffer may still forward the setup error.
+		$buffer = ob_get_status();
+		if (($buffer['flags'] ?? 0) & PHP_OUTPUT_HANDLER_FLUSHABLE) {
+			ob_flush();
+		}
 		flush();
 	}
 
