@@ -91,14 +91,11 @@ class Schema extends Model
 			$name = static::getTypeByName($data["name"]);
 			$this->setType($name);
 		}
-		// Retained catalogs may contain the old private template token. Repair
-		// only known local DTO endpoints after all setters/type inference ran.
-		if (in_array($this->type, ['region', 'object'], true)
-			&& is_string($this->name) && preg_match('/\A(?:regions|objects)_[1-9][0-9]*\z/', $this->name)
-			&& empty($this->remote) && is_array($this->apiEndpoints)) {
+		if (in_array($this->type, ['region', 'object', 'post'], true)) {
 			$materialized = \MapSVG\DataLayer\Schema\MapPrivateApiEndpoints::repair(
 				$this->getData(), $this->getDefaultApiBaseUrl()
 			);
+			$this->apiBaseUrl = $materialized['apiBaseUrl'];
 			$this->apiEndpoints = $materialized['apiEndpoints'];
 		}
 	}
@@ -189,6 +186,11 @@ class Schema extends Model
 	function setApiAuthorization($authorization)
 	{
 		$this->apiAuthorization = $authorization;
+	}
+
+	function setRemote($remote)
+	{
+		$this->remote = $remote;
 	}
 
 	function setApiBaseUrl($url)

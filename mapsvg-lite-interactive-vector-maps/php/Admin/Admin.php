@@ -225,55 +225,14 @@ class Admin
 
     private static function getReactAdminBootstrapParams(string $cssUrl): array
     {
-        $options = Options::getAll();
-
-        // Security metadata remains in Lite so secrets saved by a previously
-        // active paid module are never exposed after downgrade/deactivation.
-        $secretOptionKeys = apply_filters(
-            'mapsvg_react_admin_secret_option_keys',
-            array('openai_api_key', 'deepseek_api_key')
-        );
-        if (!is_array($secretOptionKeys)) {
-            $secretOptionKeys = array();
-        }
-        foreach ($secretOptionKeys as $secretOption) {
-            if (is_string($secretOption) && $secretOption !== '') {
-                unset($options[$secretOption]);
-            }
-        }
+        $options = self::getEditorOptions();
+        $options['admin_panels_layout'] = AdminPreferences::panelsLayout();
 
         $licenseBootstrap = null;
         // START purchase_code
-        $purchaseCode = isset($options['purchase_code']) ? (string) $options['purchase_code'] : '';
-        if ($purchaseCode !== '' && strpos(home_url(), 'demo.mapsvg.com') === false) {
-            $licenseStatus = LicenseStatus::maybeRefresh(false);
-            if (LicenseStatus::looksLikeConnectionMessage($licenseStatus['message'] ?? '')) {
-                $cached = LicenseStatus::getCached();
-                if (LicenseStatus::looksLikeConnectionMessage($cached['message'] ?? '')) {
-                    LicenseStatus::setCached(!empty($cached['ok']), '');
-                    $cached = LicenseStatus::getCached();
-                }
-                $licenseStatus = $cached;
-                $licenseStatus['message'] = '';
-            }
-        } else {
-            if ($purchaseCode === '') {
-                LicenseStatus::setCached(false, 'Enter your MapSVG purchase code to enable updates.');
-            }
-            $licenseStatus = LicenseStatus::getCached();
+        if (Options::canManage()) {
+            $licenseBootstrap = self::getLicenseBootstrap();
         }
-        $licenseBootstrap = array(
-            'hasCode' => $purchaseCode !== '',
-            'maskedKey' => LicenseStatus::maskLicenseKey($purchaseCode),
-            'currentDomain' => LicenseStatus::currentDomain(),
-            'ok' => !empty($licenseStatus['ok']),
-            'message' => (string) ($licenseStatus['message'] ?? ''),
-            'code' => (string) ($licenseStatus['code'] ?? ''),
-            'warning' => (string) ($licenseStatus['warning'] ?? ''),
-            'warningCode' => (string) ($licenseStatus['warningCode'] ?? ''),
-            'domainsUsed' => $licenseStatus['domainsUsed'] ?? null,
-            'domainsMax' => $licenseStatus['domainsMax'] ?? null,
-        );
         // END
 
         $bootstrapParams = array(
@@ -314,6 +273,61 @@ class Admin
             $bootstrapParams
         );
     }
+
+    private static function getEditorOptions(): array
+    {
+        // The browser Maps SDK uses this key in public maps and editor previews.
+        $options = ['google_api_key' => Options::get('google_api_key')];
+        if (Options::canManage()) {
+            foreach (['google_geocoding_api_key', 'allowed_shortcodes', 'license_activate_prompt_dismissed', 'debugMode'] as $key) {
+                $options[$key] = Options::get($key);
+            }
+        }
+
+        // Preserve the extension point for suppressing otherwise visible options.
+        foreach ((array) apply_filters('mapsvg_react_admin_secret_option_keys', []) as $key) {
+            if (is_string($key)) {
+                unset($options[$key]);
+            }
+        }
+        return $options;
+    }
+
+    // START purchase_code
+    private static function getLicenseBootstrap(): array
+    {
+        $purchaseCode = (string) Options::get('purchase_code');
+        if ($purchaseCode !== '' && strpos(home_url(), 'demo.mapsvg.com') === false) {
+            $licenseStatus = LicenseStatus::maybeRefresh(false);
+            if (LicenseStatus::looksLikeConnectionMessage($licenseStatus['message'] ?? '')) {
+                $cached = LicenseStatus::getCached();
+                if (LicenseStatus::looksLikeConnectionMessage($cached['message'] ?? '')) {
+                    LicenseStatus::setCached(!empty($cached['ok']), '');
+                    $cached = LicenseStatus::getCached();
+                }
+                $licenseStatus = $cached;
+                $licenseStatus['message'] = '';
+            }
+        } else {
+            if ($purchaseCode === '') {
+                LicenseStatus::setCached(false, 'Enter your MapSVG purchase code to enable updates.');
+            }
+            $licenseStatus = LicenseStatus::getCached();
+        }
+        return array(
+            'hasCode' => $purchaseCode !== '',
+            'maskedKey' => LicenseStatus::maskLicenseKey($purchaseCode),
+            'currentDomain' => LicenseStatus::currentDomain(),
+            'ok' => !empty($licenseStatus['ok']),
+            'message' => (string) ($licenseStatus['message'] ?? ''),
+            'code' => (string) ($licenseStatus['code'] ?? ''),
+            'warning' => (string) ($licenseStatus['warning'] ?? ''),
+            'warningCode' => (string) ($licenseStatus['warningCode'] ?? ''),
+            'domainsUsed' => $licenseStatus['domainsUsed'] ?? null,
+            'domainsMax' => $licenseStatus['domainsMax'] ?? null,
+        );
+    }
+    // END
 
     /** Ordered frontend dependency graph for the isolated, same-origin preview realm. */
     private static function getPreviewRuntimeScripts(): array
@@ -432,27 +446,11 @@ class Admin
 
         $post_types = RepositoryFactory::get('postType')->find();
 
-        $options = Options::getAll();
+        $options = self::getEditorOptions();
+        $options['chatConsentAccepted'] = AdminPreferences::chatConsent();
 
         // START purchase_code
-        $licenseStatus = ['ok' => false, 'message' => ''];
-        if (!empty($options['purchase_code']) && strpos(home_url(), 'demo.mapsvg.com') === false) {
-            $licenseStatus = LicenseStatus::maybeRefresh(false);
-            if (LicenseStatus::looksLikeConnectionMessage($licenseStatus['message'] ?? '')) {
-                // Do not surface Envato/upstream HTTP noise in the page body.
-                $cached = LicenseStatus::getCached();
-                if (LicenseStatus::looksLikeConnectionMessage($cached['message'] ?? '')) {
-                    LicenseStatus::setCached(!empty($cached['ok']), '');
-                    $cached = LicenseStatus::getCached();
-                }
-                $licenseStatus = $cached;
-                $licenseStatus['message'] = '';
-            }
-            $options = Options::getAll();
-        } elseif (empty($options['purchase_code'])) {
-            LicenseStatus::setCached(false, 'Enter your MapSVG purchase code to enable updates.');
-            $licenseStatus = LicenseStatus::getCached();
-        }
+        $licenseStatus = Options::canManage() ? self::getLicenseBootstrap() : [];
         $licenseUi = $this->buildLicenseUi($options, $licenseStatus);
         // END
 
@@ -522,6 +520,7 @@ class Admin
             'gitBranch' => "",
             'svgFiles' => $svgRepo->find(),
             'options' => $options,
+            'hasLicense' => !empty($licenseUi['hasCode']),
             'postTypes' => $post_types,
             'userIsAdmin' => current_user_can("manage_options"),
             'woocommerceActive' => WooCommerceIntegration::isActive(),
@@ -560,7 +559,8 @@ class Admin
         $fullTextMinWord = $db->get_row("show variables like 'ft_min_word_len'", OBJECT);
         $fullTextMinWord = $fullTextMinWord ? $fullTextMinWord->Value : 0;
 
-        $options = Options::getAll();
+        $options = self::getEditorOptions();
+        $options['chatConsentAccepted'] = AdminPreferences::chatConsent();
 
         $postTypesRepo = new PostTypesRepository();
         $post_types = $postTypesRepo->find();
@@ -613,6 +613,9 @@ class Admin
             'svgFiles' => $svgRepo->find(),
             'fullTextMinWord' => $fullTextMinWord,
             'options' => $options,
+            // START purchase_code
+            'hasLicense' => Options::canManage() && (bool) Options::get('purchase_code'),
+            // END
             'postTypes' => $post_types,
             'userIsAdmin' => current_user_can("manage_options"),
             'woocommerceActive' => WooCommerceIntegration::isActive(),
@@ -642,10 +645,9 @@ class Admin
      * View-model for the MapSVG admin license alerts + modal.
      *
      * @param array $options
-     * @param array{ok?: bool, message?: string} $licenseStatus
+     * @param array $licenseStatus Masked license bootstrap or an empty array.
      * @return array{
      *   enabled: bool,
-     *   purchaseCode: string,
      *   hasCode: bool,
      *   licenseOk: bool,
      *   showLicenseError: bool,
@@ -661,10 +663,9 @@ class Admin
      */
     private function buildLicenseUi(array $options, array $licenseStatus): array
     {
-        if (strpos(home_url(), 'demo.mapsvg.com') !== false) {
+        if (!$licenseStatus || strpos(home_url(), 'demo.mapsvg.com') !== false) {
             return [
                 'enabled' => false,
-                'purchaseCode' => '',
                 'hasCode' => false,
                 'licenseOk' => false,
                 'showLicenseError' => false,
@@ -684,8 +685,7 @@ class Admin
             ];
         }
 
-        $purchaseCode = isset($options['purchase_code']) ? (string) $options['purchase_code'] : '';
-        $hasCode = $purchaseCode !== '';
+        $hasCode = $licenseStatus['hasCode'];
         $licenseOk = !empty($licenseStatus['ok']);
         $licenseErrorCode = !empty($licenseStatus['code']) ? (string) $licenseStatus['code'] : '';
         $licenseMessage = LicenseStatus::resolveDisplayMessage(
@@ -712,7 +712,6 @@ class Admin
 
         return [
             'enabled' => true,
-            'purchaseCode' => $purchaseCode,
             'hasCode' => $hasCode,
             'licenseOk' => $licenseOk,
             'showLicenseError' => $showLicenseError,
@@ -722,7 +721,7 @@ class Admin
             'showCancelledCta' => $showEnterNewLicenseCta,
             'showStatusPanel' => $hasCode,
             'showFormPanel' => !$hasCode,
-            'maskedKey' => $hasCode ? LicenseStatus::maskLicenseKey($purchaseCode) : '',
+            'maskedKey' => $licenseStatus['maskedKey'],
             'currentDomain' => LicenseStatus::currentDomain(),
             'errorHtml' => $showLicenseError
                 ? LicenseStatus::formatAlertHtml($licenseMessage, true, $licenseErrorCode)

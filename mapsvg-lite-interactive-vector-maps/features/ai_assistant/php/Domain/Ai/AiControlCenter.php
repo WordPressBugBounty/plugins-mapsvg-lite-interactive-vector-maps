@@ -631,6 +631,9 @@ final class AiControlCenter
 		if ($action !== 'update') {
 			return self::failure('Unsupported global-settings action: ' . $action);
 		}
+		if (!Options::canManage()) {
+			return self::failure('Only WordPress administrators can change MapSVG global settings');
+		}
 		$settings = isset($args['settings']) && is_array($args['settings'])
 			? $args['settings']
 			: null;
@@ -651,9 +654,6 @@ final class AiControlCenter
 
 		foreach ($settings as $key => $value) {
 			if ($key === 'allowed_shortcodes') {
-				if (!current_user_can('manage_options')) {
-					return self::failure('Only WordPress administrators can change allowed_shortcodes');
-				}
 				if (is_string($value)) {
 					$value = array_values(array_filter(array_map('trim', explode(',', $value)), 'strlen'));
 				} elseif (!is_array($value)) {

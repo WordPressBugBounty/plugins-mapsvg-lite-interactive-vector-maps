@@ -74,12 +74,6 @@ final class MapTableCopyService
         $this->targetObjectsPhysical = $targetObjectsPhysical;
         $this->regionColumns = self::columns($regionColumns, 'region');
         $this->objectColumns = self::columns($objectColumns, 'object');
-
-        if (!in_array('regions', $this->objectColumns, true)) {
-            throw new \InvalidArgumentException(
-                'Object copy requires the physical regions column.'
-            );
-        }
     }
 
     /**
@@ -112,14 +106,17 @@ final class MapTableCopyService
                 . ' FROM ' . self::quoteIdentifier($this->sourceObjectsPhysical)
             );
 
-            $regionRefsUpdated = $this->adapter->execute(
-                $this->adapter->prepare(
-                    'UPDATE ' . self::quoteIdentifier($this->targetObjectsPhysical)
-                    . ' SET `regions` = REPLACE(`regions`, %s, %s)',
-                    $this->sourceRegionsLogical,
-                    $this->targetRegionsLogical
-                )
-            );
+            $regionRefsUpdated = 0;
+            if (in_array('regions', $this->objectColumns, true)) {
+                $regionRefsUpdated = $this->adapter->execute(
+                    $this->adapter->prepare(
+                        'UPDATE ' . self::quoteIdentifier($this->targetObjectsPhysical)
+                        . ' SET `regions` = REPLACE(`regions`, %s, %s)',
+                        $this->sourceRegionsLogical,
+                        $this->targetRegionsLogical
+                    )
+                );
+            }
 
             $r2oCopied = $this->relations->copyPair(
                 $this->sourceObjectsLogical,

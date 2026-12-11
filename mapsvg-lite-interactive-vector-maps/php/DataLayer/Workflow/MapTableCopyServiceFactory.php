@@ -48,12 +48,6 @@ final class MapTableCopyServiceFactory
             $targetObjectsResolution,
             'object'
         );
-        if (!in_array('regions', $objectColumns, true)) {
-            throw new \UnexpectedValueException(
-                'Object storage is missing the physical regions column.'
-            );
-        }
-
         $adapter = $dataLayer->client()->getAdapter();
 
         return new MapTableCopyService(
@@ -79,11 +73,12 @@ final class MapTableCopyServiceFactory
         StorageSchemaResolution $target,
         string $label
     ): array {
-        $sourceColumns = array_keys($source->actualColumns());
+        $sourceColumns = $source->actualColumns();
         $targetColumns = $target->actualColumns();
+        $expectedColumns = $source->expectedColumns();
 
-        foreach ($sourceColumns as $column) {
-            if (!array_key_exists($column, $targetColumns)) {
+        foreach (array_keys(array_diff_key($sourceColumns, $targetColumns)) as $column) {
+            if ($column === $source->primaryKey() || isset($expectedColumns[$column])) {
                 throw new \UnexpectedValueException(
                     'Target ' . $label . ' storage is missing source column: '
                     . $column
@@ -91,7 +86,7 @@ final class MapTableCopyServiceFactory
             }
         }
 
-        return $sourceColumns;
+        return array_keys(array_intersect_key($sourceColumns, $targetColumns));
     }
 
     private function __construct()

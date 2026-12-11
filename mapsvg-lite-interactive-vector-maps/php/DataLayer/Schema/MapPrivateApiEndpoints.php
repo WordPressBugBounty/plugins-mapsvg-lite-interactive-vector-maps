@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace MapSVG\DataLayer\Schema;
 
-/** Materialize only known local endpoints owned by a Map's private collection. */
+/** Resolve the local REST base and known routes for private map Collections. */
 final class MapPrivateApiEndpoints
 {
     private const SUFFIXES = array(
@@ -21,62 +21,68 @@ final class MapPrivateApiEndpoints
 
     public static function repair(array $data, string $localBaseUrl): array
     {
-        $kind = self::localKind($data, $localBaseUrl);
+        if (!in_array($data['type'] ?? null, array('object', 'region', 'post'), true)
+            || !self::usesLocalBase($data, $localBaseUrl)) return $data;
+
+        $data['apiBaseUrl'] = rtrim($localBaseUrl, '/');
+        $kind = self::privateKind($data);
         if ($kind === null) return $data;
-        return self::replace($data, $kind, $kind . '_%MAP_ID%', $data['name']);
+
+        foreach ($data['apiEndpoints'] as $key => $endpoint) {
+            if (!is_array($endpoint) || !is_string($endpoint['url'] ?? null)) continue;
+            $contract = ($endpoint['method'] ?? '') . ':' . ($endpoint['name'] ?? '');
+            if (!array_key_exists($contract, self::SUFFIXES)) continue;
+            if ($contract === 'DELETE:deleteOrphans' && $kind !== 'regions') continue;
+
+            $resource = $contract === 'DELETE:deleteOrphans' ? 'collection' : $kind;
+            $suffix = self::SUFFIXES[$contract];
+            $pattern = '~\A(/?' . $resource . '/)' . $kind . '_(?:%MAP_ID%|[1-9][0-9]*)'
+                . preg_quote($suffix, '~') . '\z~';
+            $data['apiEndpoints'][$key]['url'] = preg_replace(
+                $pattern, '${1}' . $data['name'] . $suffix, $endpoint['url']
+            );
+        }
+        return $data;
     }
 
     public static function copy(array $data, int $sourceMapId, int $targetMapId, string $localBaseUrl): array
     {
-        $kind = self::localKind($data, $localBaseUrl);
+        $kind = self::privateKind($data);
         if ($kind === null || $sourceMapId < 1 || $targetMapId < 1
-            || $data['name'] !== $kind . '_' . $sourceMapId) return $data;
+            || $data['name'] !== $kind . '_' . $sourceMapId
+            || !self::usesLocalBase($data, $localBaseUrl)) return $data;
+
+        // A v8 duplicate can inherit private routes from an earlier map ID.
+        $pattern = '~\A(/?(?:' . $kind . '|collection)/' . $kind . '_)[1-9][0-9]*(?=/|\?|#|\z)~';
         foreach ($data['apiEndpoints'] as $key => $endpoint) {
             if (!is_array($endpoint) || !is_string($endpoint['url'] ?? null)) continue;
-            foreach (array($kind, 'collection') as $resource) {
-                foreach (array('', '/') as $leading) {
-                    $prefix = $leading . $resource . '/' . $data['name'];
-                    $suffix = substr($endpoint['url'], strlen($prefix));
-                    if (strpos($endpoint['url'], $prefix) === 0
-                        && ($suffix === '' || in_array($suffix[0], array('/', '?', '#'), true))) {
-                        $data['apiEndpoints'][$key]['url'] = $leading . $resource . '/' . $kind . '_' . $targetMapId
-                            . substr($endpoint['url'], strlen($prefix));
-                        break 2;
-                    }
-                }
-            }
+            $data['apiEndpoints'][$key]['url'] = preg_replace($pattern, '${1}' . $targetMapId, $endpoint['url']);
         }
         return $data;
     }
 
-    private static function localKind(array $data, string $localBaseUrl): ?string
+    private static function privateKind(array $data): ?string
     {
-        if (!empty($data['remote']) || !is_array($data['apiEndpoints'] ?? null)) return null;
+        if (!is_array($data['apiEndpoints'] ?? null)) return null;
         $kind = ($data['type'] ?? null) === 'region' ? 'regions'
             : (($data['type'] ?? null) === 'object' ? 'objects' : null);
         if ($kind === null || !is_string($data['name'] ?? null)
             || !preg_match('/\A' . $kind . '_[1-9][0-9]*\z/', $data['name'])) return null;
-        $base = $data['apiBaseUrl'] ?? '';
-        if (!is_string($base) || ($base !== '' && rtrim($base, '/') !== rtrim($localBaseUrl, '/'))) return null;
         return $kind;
     }
 
-    private static function replace(array $data, string $kind, string $source, string $target): array
+    private static function usesLocalBase(array $data, string $localBaseUrl): bool
     {
-        foreach ($data['apiEndpoints'] as $key => $endpoint) {
-            if (!is_array($endpoint)) continue;
-            $contract = ($endpoint['method'] ?? '') . ':' . ($endpoint['name'] ?? '');
-            if (!array_key_exists($contract, self::SUFFIXES)) continue;
-            if ($contract === 'DELETE:deleteOrphans' && $kind !== 'regions') continue;
-            $resource = $contract === 'DELETE:deleteOrphans' ? 'collection' : $kind;
-            foreach (array('', '/') as $leading) {
-                $url = $leading . $resource . '/' . $source . self::SUFFIXES[$contract];
-                if (($endpoint['url'] ?? null) === $url) {
-                    $data['apiEndpoints'][$key]['url'] = $leading . $resource . '/' . $target . self::SUFFIXES[$contract];
-                    break;
-                }
-            }
+        $base = $data['apiBaseUrl'] ?? '';
+        if (!empty($data['remote']) || !is_string($base)) return false;
+        if ($base === '' || rtrim($base, '/') === rtrim($localBaseUrl, '/')) return true;
+
+        // Retained WordPress URLs can predate a domain, subdirectory or permalink change.
+        parse_str((string) parse_url($base, PHP_URL_QUERY), $query);
+        if (isset($query['rest_route'])) {
+            return is_string($query['rest_route']) && trim($query['rest_route'], '/') === 'mapsvg/v1';
         }
-        return $data;
+        $path = parse_url($base, PHP_URL_PATH);
+        return is_string($path) && preg_match('~(?:\A|/)mapsvg/v1/?\z~', $path) === 1;
     }
 }

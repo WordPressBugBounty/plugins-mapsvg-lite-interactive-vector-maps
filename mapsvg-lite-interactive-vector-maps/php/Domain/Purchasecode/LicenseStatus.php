@@ -10,6 +10,10 @@ class LicenseStatus
 {
 	const OPTION_KEY = 'license_status';
 	const CACHE_TTL = 86400; // 24 hours
+	const PAID_ADDON_SLUGS = [
+		'mapsvg-personal', 'mapsvg-professional', 'mapsvg-business',
+		'mapsvg-starter', 'mapsvg-plus', 'mapsvg-pro', 'mapsvg-elite', 'mapsvg-envato',
+	];
 
 	const CODE_INVALID_KEY = 'invalid_key';
 	const CODE_INACTIVE = 'inactive';
@@ -198,7 +202,7 @@ class LicenseStatus
         if (defined('MAPSVG_PLAN') && MAPSVG_PLAN === 'mapsvg-lite' &&
             class_exists('\\MapSVG\\Core\\PaidAddonRegistry')) {
             $selected = \MapSVG\Core\PaidAddonRegistry::instance()->selected();
-            if ($selected && in_array($selected['slug'], ['mapsvg-personal', 'mapsvg-professional', 'mapsvg-business', 'mapsvg-starter', 'mapsvg-plus', 'mapsvg-pro', 'mapsvg-elite', 'mapsvg-envato'], true)) {
+            if ($selected && in_array($selected['slug'], self::PAID_ADDON_SLUGS, true)) {
                 return $selected['slug'];
             }
         }

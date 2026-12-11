@@ -17,9 +17,20 @@ class PurchasecodeController extends Controller
 	 */
 	public static function update($request)
 	{
+		$key = $request['purchase_code'] ?? null;
+		return self::validateKey(is_string($key) ? trim($key) : '', true);
+	}
 
-		$licenseKey = $request['purchase_code'];
+	public static function recheck()
+	{
+		return self::validateKey((string) Options::get('purchase_code'), false);
+	}
 
+	private static function validateKey(string $licenseKey, bool $saveKey)
+	{
+		if ($licenseKey === '') {
+			return self::render(['error' => 'Enter a license key.'], 400);
+		}
 		$result = LicenseStatus::validate($licenseKey, false);
 
 		$code = isset($result['code']) ? LicenseStatus::normalizeCode($result['code']) : '';
@@ -27,12 +38,12 @@ class PurchasecodeController extends Controller
 			|| $code === LicenseStatus::CODE_LOCALHOST_LIMIT;
 
 		// Save key on success and on localhost pending so Recheck / Allow flow works.
-		if (!empty($result['ok']) || $isLocalhostPending) {
+		if ($saveKey && (!empty($result['ok']) || $isLocalhostPending)) {
 			Options::set('purchase_code', $licenseKey);
 		}
 
 		if (!empty($result['ok'])) {
-			$payload = [];
+			$payload = ['maskedKey' => LicenseStatus::maskLicenseKey($licenseKey)];
 			if (!empty($result['warningCode'])) {
 				$payload['warning'] = $result['warning'] ?? '';
 				$payload['warningCode'] = $result['warningCode'];

@@ -1,6 +1,8 @@
 <?php
 namespace MapSVG;
 
+use MapSVG\Distribution\UpdateGuard;
+
 /** Installation-scoped purchase transport. License keys and ZIP capabilities stay in PHP. */
 final class LicenseUpgradeController extends Controller
 {
@@ -113,6 +115,25 @@ final class LicenseUpgradeController extends Controller
         if (is_wp_error($data)) return $data;
         return self::publicOrder($data, $id);
     }
+    private static function paidAddon(string $slug): array
+    {
+        if (!function_exists('get_plugins')) require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        $state = 'missing';
+        foreach (get_plugins() as $plugin => $data) {
+            if (($data['TextDomain'] ?? '') !== $slug ||
+                UpdateGuard::headers(WP_PLUGIN_DIR . '/' . $plugin)['distribution'] !== 'addon') continue;
+            if (is_plugin_active($plugin)) {
+                $state = 'active';
+                break;
+            }
+            $state = 'inactive';
+        }
+        $result = ['state' => $state];
+        if ($state !== 'missing' && current_user_can('activate_plugins')) {
+            $result['pluginsUrl'] = admin_url('plugins.php');
+        }
+        return $result;
+    }
     public static function plans($request): \WP_REST_Response
     {
         $data = self::api('/license-upgrades/plans?' . http_build_query(self::runtimeQuery()));
@@ -148,6 +169,12 @@ final class LicenseUpgradeController extends Controller
         }
         $result = ['plans' => $plans, 'license' => $license, 'installation' => $installation,
             'uploadMaxBytes' => UploadedPaidAddonInstaller::maxUploadBytes()];
+        $slug = $license['slug'] ?? '';
+        if (defined('MAPSVG_PLAN') && MAPSVG_PLAN === 'mapsvg-lite' &&
+            $plans === [] && $installation === null && ($license['eligible'] ?? null) === false &&
+            in_array($slug, LicenseStatus::PAID_ADDON_SLUGS, true)) {
+            $result['paidAddon'] = self::paidAddon($slug);
+        }
         $email = self::accountEmail($data['accountEmail'] ?? null);
         if ($email !== null) $result['accountEmail'] = $email;
         return self::reply($result);

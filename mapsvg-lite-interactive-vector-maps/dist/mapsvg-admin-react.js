@@ -1,5 +1,5 @@
 import { r as e } from "./admin-chunks/rolldown-runtime-Dqa2HsxW.js";
-import { $t as t, Ci as n, Jt as r, Xt as i, Zt as a, a as o, en as s, gr as c, mn as l, n as u, o as d, r as f, t as p, vi as m, vn as h } from "./admin-chunks/admin-startup-B1lSQr_b.js";
+import { $t as t, Ci as n, Jt as r, Xt as i, Zt as a, a as o, en as s, gr as c, mn as l, n as u, o as d, r as f, t as p, vi as m, vn as h } from "./admin-chunks/admin-startup-DR7ZXM3e.js";
 //#region src/main.tsx
 var g = /* @__PURE__ */ e(n(), 1), _ = t(), v = m(), y = "mapsvg-admin-react-root";
 function b() {

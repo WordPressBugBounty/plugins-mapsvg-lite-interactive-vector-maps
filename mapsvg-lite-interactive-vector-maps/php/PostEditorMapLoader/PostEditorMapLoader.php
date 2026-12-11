@@ -81,6 +81,10 @@ class PostEditorMapLoader
 
     function init()
     {
+        if (is_admin()) {
+            add_action('admin_enqueue_scripts', array($this, 'setupTinymce'));
+        }
+
         if (!\MapSVG\Core\PostDataFeature::isEnabled()) return;
         // CPTs are usually registered at init 10; stay later so add_post_type_support sticks.
         add_action('init', array($this, 'addLocationFieldToPosts'), 20);
@@ -500,10 +504,18 @@ class PostEditorMapLoader
 
 
     /**
-     * Add buttons to Visual Editor
+     * Register the map embedding picker in the Classic visual editor.
      */
     public function setupTinymce()
     {
+        $screen = get_current_screen();
+        if (!$screen || $screen->base !== 'post' || $screen->is_block_editor()
+            || !post_type_supports($screen->post_type, 'editor') || !user_can_richedit()) {
+            return;
+        }
+
+        add_thickbox();
+        wp_enqueue_script('wp-api-fetch');
         wp_register_style(
             'mapsvg-tinymce',
             MAPSVG_PLUGIN_URL . "css/mapsvg-tinymce.css",
@@ -524,13 +536,16 @@ class PostEditorMapLoader
      */
     public function addTinymceJs($plugin_array)
     {
-        $plugin_array['mapsvg'] = MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/wp-classic-editor/tinymce-mapsvg.js';
+        $plugin_array['mapsvg'] = add_query_arg(
+            'ver',
+            MAPSVG_ASSET_VERSION,
+            MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/wp-classic-editor/tinymce-mapsvg.js'
+        );
         return $plugin_array;
     }
 
     /**
-     * Adds a button to the TinyMCE / Visual Editor which the user can click
-     * to insert a custom CSS class.
+     * Adds the map embedding button to the TinyMCE toolbar.
      *
      * @param array $buttons Array of registered TinyMCE Buttons
      * @return array Modified array of registered TinyMCE Buttons
@@ -612,11 +627,6 @@ class PostEditorMapLoader
         $markerImages = $markersRepo->find();
         $apiKey = Options::get("google_api_key");
 
-        $lastMaps = Options::get("post_editor_last_map");
-        if (!is_array($lastMaps)) {
-            $lastMaps = [];
-        }
-
         $params = [
             "markerImages" => $markerImages,
             "mappablePostTypes" => MappablePostTypes::all(),
@@ -629,7 +639,6 @@ class PostEditorMapLoader
             "mapsvg_location" => "",
             "mapsvg_regions" => "",
             "postType" => "",
-            "lastMaps" => $lastMaps,
             "lastMapId" => null,
         ];
 
@@ -643,9 +652,7 @@ class PostEditorMapLoader
         $params["mapsvg_location"] = get_post_meta($post->ID, 'mapsvg_location', true);
         $params["mapsvg_regions"] = get_post_meta($post->ID, 'mapsvg_regions', true);
 
-        if (!empty($lastMaps[$postType])) {
-            $params["lastMapId"] = (int) $lastMaps[$postType];
-        }
+        $params["lastMapId"] = AdminPreferences::lastMap($postType);
 
         $table = static::getTableName($post->post_type);
         if ($table) {
@@ -715,7 +722,6 @@ class PostEditorMapLoader
         }
 
         $this->addJsCssCommon();
-        static::setupTinymce();
 
         \MapSVG\Front::addJsCss();
 

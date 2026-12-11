@@ -11,8 +11,22 @@ use MapSVG\DataLayer\Store\PluginTableStore;
 class Options
 {
     static $options;
-    static $protected = array('allowed_shortcodes');
+    static $protected = array(
+        'allowed_shortcodes',
+        'purchase_code',
+        'google_api_key',
+        'google_geocoding_api_key',
+        'google_geocoding_daily_limit',
+        'apiKey',
+        'openai_api_key',
+        'deepseek_api_key',
+    );
     static $cache = array();
+
+    public static function canManage(): bool
+    {
+        return current_user_can('manage_options');
+    }
 
     private static function store(): PluginTableStore
     {
@@ -51,8 +65,9 @@ class Options
             );
         }
         static::setCache($response);
-        // Legacy account API tokens must not reach either admin bootstrap or REST responses.
-        unset($response['apiKey']);
+        foreach (array('apiKey', 'purchase_code', 'google_api_key', 'google_geocoding_api_key', 'openai_api_key', 'deepseek_api_key') as $secret) {
+            unset($response[$secret]);
+        }
         return $response;
     }
 
@@ -115,6 +130,7 @@ class Options
             static::$cache = array();
         } else {
             unset(static::$cache[$field]);
+            unset(static::$options[$field]);
         }
     }
 
@@ -173,7 +189,6 @@ class Options
 
     public static function hasAccessTo($fieldName)
     {
-        $isProtected = in_array($fieldName, static::$protected);
-        return $isProtected ? current_user_can('create_users') : true;
+        return !in_array($fieldName, static::$protected, true) || static::canManage();
     }
 }

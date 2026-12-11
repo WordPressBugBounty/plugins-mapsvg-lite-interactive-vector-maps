@@ -353,9 +353,16 @@ class Router
 			array(
 				'methods' => 'POST',
 				'callback' => '\MapSVG\OptionsController::update',
-				'permission_callback' => function () {
+				'permission_callback' => [Options::class, 'canManage'],
+			)
+		));
+		register_rest_route('mapsvg/v1', '/admin/preferences', array(
+			array(
+				'methods' => 'POST',
+				'callback' => [AdminPreferences::class, 'update'],
+				'permission_callback' => static function () {
 					return current_user_can('edit_posts');
-				}
+				},
 			)
 		));
 	}
@@ -1017,18 +1024,19 @@ class Router
 			array(
 				'methods' => 'PUT',
 				'callback' => '\MapSVG\PurchasecodeController::update',
-				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
+				'permission_callback' => [Options::class, 'canManage'],
 			),
 			array(
 				'methods' => 'DELETE',
 				'callback' => '\MapSVG\PurchasecodeController::deactivate',
-				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
+				'permission_callback' => [Options::class, 'canManage'],
 			)
 		));
+		register_rest_route('mapsvg/v1', '/purchasecode/recheck', [
+			'methods' => 'POST',
+			'callback' => [PurchasecodeController::class, 'recheck'],
+			'permission_callback' => [Options::class, 'canManage'],
+		]);
 	}
 	// END
 
@@ -1039,9 +1047,7 @@ class Router
 			array(
 				'methods' => 'PUT',
 				'callback' => '\MapSVG\GoogleApiKeysController::update',
-				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
+				'permission_callback' => [Options::class, 'canManage'],
 			)
 		));
 	}

@@ -32,7 +32,6 @@ if (!empty($licenseUi['enabled'])) :
         aria-labelledby="mapsvg-license-modal-title" aria-hidden="true"
         data-has-code="<?php echo !empty($licenseUi['hasCode']) ? '1' : '0'; ?>"
         data-license-ok="<?php echo !empty($licenseUi['licenseOk']) ? '1' : '0'; ?>"
-        data-license-key="<?php echo esc_attr($licenseUi['purchaseCode'] ?? ''); ?>"
         data-current-domain="<?php echo esc_attr($licenseUi['currentDomain'] ?? ''); ?>">
         <div class="modal-dialog" role="document">
             <div class="modal-content">
@@ -76,10 +75,6 @@ if (!empty($licenseUi['enabled'])) :
                             <?php echo !empty($licenseUi['hasCode']) ? '' : "style='display:none'"; ?>>
                             <span>This site is using license
                                 <code id="mapsvg-license-masked"><?php echo esc_html($licenseUi['maskedKey'] ?? ''); ?></code></span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mapsvg-copy-license-key"
-                                title="Copy to clipboard" aria-label="Copy license key">
-                                <i class="bi bi-copy" aria-hidden="true"></i>
-                            </button>
                         </div>
                         <div class="mb-3" id="mapsvg-license-registered-domain"
                             <?php echo !empty($licenseUi['hasCode']) && !empty($licenseUi['currentDomain']) ? '' : "style='display:none'"; ?>>
@@ -219,6 +214,7 @@ if (!empty($licenseUi['enabled'])) :
         </form>
     </div>
 
+    <?php if (!empty($data['userIsAdmin'])) : ?>
     <div class="mb">
         <div class="btn btn-outline-secondary btn-file" id="mapsvg-btn-settings-modal" data-toggle="modal" data-target="#settingsModal">
             <i class="bi bi-gear"></i> Settings
@@ -237,8 +233,7 @@ if (!empty($licenseUi['enabled'])) :
             </div>
         </div>
     </div>
-
-
+    <?php endif; ?>
 
 </div>
 
