@@ -33,10 +33,9 @@ export class TextFormElement extends FormElement {
 
   setDomElements() {
     super.setDomElements()
-    this.inputs.text = <HTMLInputElement>(
-      $(this.domElements.main).find('input[name="' + this.name + '"]')[0]
-    )
-    if (this.filtersMode && this.filterOperator) {
+    const inputs = this.domElements.main.querySelectorAll<HTMLInputElement>("input")
+    this.inputs.text = Array.from(inputs).find((input) => input.name === this.name) ?? inputs[0]
+    if (this.inputs.text && this.filtersMode && this.filterOperator) {
       this.inputs.text.type = "number"
       this.inputs.text.step = "any"
     }
@@ -57,6 +56,6 @@ export class TextFormElement extends FormElement {
   }
 
   setInputValue(value: string): void {
-    this.inputs.text.value = value
+    if (this.inputs.text) this.inputs.text.value = value
   }
 }

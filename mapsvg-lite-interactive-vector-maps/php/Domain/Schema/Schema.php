@@ -86,17 +86,31 @@ class Schema extends Model
 	public function __construct($data)
 	{
 		$data = (array)$data;
+		$inferredType = !isset($data['type']);
+		$this->type = $data['type'] ?? static::getTypeByName($data['name'] ?? '');
+		// Hydration applies saved transport settings independently of key order.
+		unset($data['type']);
 		parent::__construct($data);
-		if (!isset($data["type"])) {
-			$name = static::getTypeByName($data["name"]);
-			$this->setType($name);
-		}
 		if (in_array($this->type, ['region', 'object', 'post'], true)) {
+			if ($this->type === 'region' && ($inferredType || !array_key_exists('bindings', $data))) {
+				$this->ensureSvgBinding();
+			}
+			if (trim((string) $this->objectNameSingular) === '') {
+				$this->objectNameSingular = $this->type;
+			}
+			if (trim((string) $this->objectNamePlural) === '') {
+				$this->objectNamePlural = $this->type . 's';
+			}
+
+			$localBase = rtrim($this->getDefaultApiBaseUrl(), '/');
 			$materialized = \MapSVG\DataLayer\Schema\MapPrivateApiEndpoints::repair(
-				$this->getData(), $this->getDefaultApiBaseUrl()
+				$this->getData(), $localBase
 			);
 			$this->apiBaseUrl = $materialized['apiBaseUrl'];
 			$this->apiEndpoints = $materialized['apiEndpoints'];
+			if (empty($this->apiEndpoints) && empty($this->remote) && $this->apiBaseUrl === $localBase) {
+				$this->apiEndpoints = $this->getDefaultApiEndpoints();
+			}
 		}
 	}
 
@@ -142,39 +156,32 @@ class Schema extends Model
 	{
 		$this->type = $val;
 
-		if ($this->type === "object" || $this->type === "post" || $this->type === "region") {
-			if ($this->type === "object" || $this->type === "post") {
-				$defaultApiEndpoints = [
-					['url' => "/objects/%name%", 'method' => "GET", 'name' => "index"],
-					['url' => "/objects/%name%/[:id]", 'method' => "GET", 'name' => "show"],
-					['url' => "/objects/%name%/distinct/[:fieldName]", 'method' => "GET", 'name' => "distinct"],
-					['url' => "/objects/%name%", 'method' => "POST", 'name' => "create"],
-					['url' => "/objects/%name%/[:id]", 'method' => "PUT", 'name' => "update"],
-					['url' => "/objects/%name%/[:id]", 'method' => "DELETE", 'name' => "delete"],
-					['url' => "/objects/%name%/[:id]/import", 'method' => "POST", 'name' => "import"],
-					['url' => "/objects/%name%", 'method' => "DELETE", 'name' => "clear"]
-				];
-			}
-			if ($this->type === "region") {
-				$defaultApiEndpoints = [
-					['url' => "/regions/%name%", 'method' => "GET", 'name' => "index"],
-					['url' => "/regions/%name%/[:id]", 'method' => "GET", 'name' => "show"],
-					['url' => "/regions/%name%/distinct/[:fieldName]", 'method' => "GET", 'name' => "distinct"],
-					['url' => "/regions/%name%", 'method' => "POST", 'name' => "create"],
-					['url' => "/regions/%name%/[:id]", 'method' => "PUT", 'name' => "update"],
-					['url' => "/regions/%name%/[:id]/import", 'method' => "POST", 'name' => "import"],
-					['url' => "/regions/%name%/[:id]", 'method' => "DELETE", 'name' => "delete"],
-				];
-				$this->ensureSvgBinding();
-			}
-
-			foreach ($defaultApiEndpoints as &$endpoint) {
-				$name = $this->name ? $this->name : '';
-				$endpoint['url'] = str_replace('%name%', $name, $endpoint['url']);
-			}
-			$this->setApiEndpoints($defaultApiEndpoints);
+		if (in_array($this->type, ['region', 'object', 'post'], true)) {
+			$this->setApiEndpoints($this->getDefaultApiEndpoints());
 			$this->setApiBaseUrl($this->getDefaultApiBaseUrl());
 		}
+		if ($this->type === 'region') {
+			$this->ensureSvgBinding();
+		}
+	}
+
+	private function getDefaultApiEndpoints(): array
+	{
+		$region = $this->type === 'region';
+		$route = ($region ? '/regions/' : '/objects/') . $this->name;
+		$endpoints = [
+			['url' => $route, 'method' => 'GET', 'name' => 'index'],
+			['url' => $route . '/[:id]', 'method' => 'GET', 'name' => 'show'],
+			['url' => $route . '/distinct/[:fieldName]', 'method' => 'GET', 'name' => 'distinct'],
+			['url' => $route, 'method' => 'POST', 'name' => 'create'],
+			['url' => $route . '/[:id]', 'method' => 'PUT', 'name' => 'update'],
+		];
+		$delete = ['url' => $route . '/[:id]', 'method' => 'DELETE', 'name' => 'delete'];
+		$import = ['url' => $route . '/[:id]/import', 'method' => 'POST', 'name' => 'import'];
+		if ($region) {
+			return array_merge($endpoints, [$import, $delete]);
+		}
+		return array_merge($endpoints, [$delete, $import, ['url' => $route, 'method' => 'DELETE', 'name' => 'clear']]);
 	}
 
 	private function getDefaultApiBaseUrl()

@@ -317,7 +317,7 @@ export class FormElement implements FormElementInterface {
         value = $(this).attr("type") == "checkbox" ? $(this).prop("checked") : $(this).val()
         if ($(this).attr("type") == "radio") {
           const name = $(this).attr("name")
-          value = $('input[name="' + name + '"]:checked').val()
+          value = $("input:checked").filter((_, input) => input.getAttribute("name") === name).val()
         }
         _this.update(prop, value)
       }

@@ -190,11 +190,11 @@ class RepositoryFactory
 
   private static function materializeDefaultSchema(array $definition, string $name): Schema
   {
-    // Type inference generates endpoints from name during construction. The
-    // private collection's concrete name must precede that inference.
     if (is_string($definition['name'] ?? null)
       && strpos($definition['name'], '%MAP_ID%') !== false) {
       $definition['name'] = $name;
+      // Private templates use generated routes for the concrete Collection name.
+      unset($definition['apiEndpoints']);
     }
     return new Schema($definition);
   }

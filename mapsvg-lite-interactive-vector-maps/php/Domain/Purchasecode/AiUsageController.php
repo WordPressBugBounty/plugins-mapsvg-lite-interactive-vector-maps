@@ -80,6 +80,11 @@ class AiUsageController extends Controller
         $status = (int) wp_remote_retrieve_response_code($response);
         $data = json_decode(wp_remote_retrieve_body($response), true);
         if (!in_array($status, [200, 201], true) || !is_array($data)) {
+            if ($body !== null && in_array($status, [409, 502], true)
+                && ($data['code'] ?? null) === 'checkout_restart_required') {
+                return self::reply(['error' => 'Could not prepare checkout. Please try again.',
+                    'code' => 'checkout_restart_required'], $status);
+            }
             return self::reply(['error' => in_array($status, [401, 403], true) ? 'Recheck your license activation.' : 'Could not prepare checkout. Please try again.',
                 'code' => in_array($status, [401, 403], true) ? 'activation_required' : 'checkout_unavailable'], in_array($status, [400, 401, 403, 409, 429], true) ? $status : 502);
         }

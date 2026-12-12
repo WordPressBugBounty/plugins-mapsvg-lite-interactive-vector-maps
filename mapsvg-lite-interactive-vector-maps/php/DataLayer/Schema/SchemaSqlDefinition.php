@@ -31,9 +31,14 @@ class SchemaSqlDefinition
         return $data;
     }
 
+    public static function isValidIdentifier($name): bool
+    {
+        return is_string($name) && strlen($name) <= 64 && (bool) preg_match('/\A[A-Za-z0-9_]+\z/D', $name);
+    }
+
     public static function identifier($name): string
     {
-        if (!is_string($name) || strlen($name) < 1 || strlen($name) > 64 || !preg_match('/\A[A-Za-z0-9_]+\z/D', $name)) {
+        if (!self::isValidIdentifier($name)) {
             throw new \InvalidArgumentException('Invalid SQL identifier (use 1–64 letters, digits or underscores).', 400);
         }
         return '`' . $name . '`';
@@ -172,7 +177,6 @@ class SchemaSqlDefinition
                 foreach (['lat', 'lng', 'x', 'y', 'address', 'img', 'geocoding_status'] as $suffix) $claim('location_' . $suffix);
             }
         }
-        foreach ($schema->getPrevFields() as $field) self::identifier($field->name ?? null);
         $schema->fields = $fields;
     }
 }

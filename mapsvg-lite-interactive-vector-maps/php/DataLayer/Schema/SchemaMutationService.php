@@ -86,6 +86,13 @@ final class SchemaMutationService
         $nextHasPhysicalTable = $this->hasPhysicalTable($next);
 
         if (!$skipPhysical && $nextHasPhysicalTable) {
+            // A malformed name in old metadata cannot be used as a SQL column.
+            // The candidate and the actual table still follow normal DDL validation.
+            $previous = clone $previous;
+            $previous->fields = array_values(array_filter(
+                $previous->getFields(),
+                static fn($field) => SchemaSqlDefinition::isValidIdentifier($field->name ?? null)
+            ));
             $this->tables->synchronize(
                 $next,
                 $previous,

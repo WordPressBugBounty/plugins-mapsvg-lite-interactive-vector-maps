@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.1.5
-Stable tag: 9.0.22
+Stable tag: 9.0.23
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,12 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.0.23 =
+* Fix (All plans): Restored data loading for older maps and Collections with missing schema settings, including region clicks and filters on maps using the v8 engine.
+* Fix (All plans, Lite core): Buying AI credits now shows an error and a retry button when the payment form stalls.
+* Fix (Paid add-ons and Demo): CSV import now rejects Excel and Numbers workbooks before creating fields or importing records. Collection field editors also let you remove malformed fields left by previous imports.
+* Release: MapSVG Lite, the eight regular paid add-ons, and the playground Demo use the same 9.0.23 version.
 
 = 9.0.22 =
 * Security (All plans, Lite core): Restricted access to installation settings and improved protection for stored credentials.
