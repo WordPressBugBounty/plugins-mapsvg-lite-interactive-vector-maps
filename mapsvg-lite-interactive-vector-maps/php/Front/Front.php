@@ -154,17 +154,18 @@ class Front
 
 	static function add_module_to_mapsvg_script($tag, $handle, $src)
 	{
-		$defer_scripts = ['mapsvg', 'nanoscroller', 'mselect2', 'typeahead', 'bloodhound', 'handlebars', 'handlebars-helpers'];
-		if (in_array($handle, $defer_scripts)) {
-			// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- This script needs to be loaded as a module			
-			$tag = '<script ';
-			$tag .= ' data-no-minify="1" ';
-			if ($handle === "mapsvg") {
-				$tag .= ' type="module" ';
-			}
-			$tag .= 'src="' . esc_url($src) . '" id="' . $handle . '-js" defer></script>';
-		}
-		return $tag;
+		$modules = ['mapsvg', 'mapsvg-legacy-v8'];
+		$defer_scripts = ['nanoscroller', 'mselect2', 'typeahead', 'bloodhound', 'handlebars', 'handlebars-helpers'];
+		$isModule = in_array($handle, $modules, true);
+		if (!$isModule && !in_array($handle, $defer_scripts, true)) return $tag;
+		// WordPress passes the before/after inline scripts in the same string as the external tag.
+		return preg_replace_callback('/<script\b(?=[^>]*\ssrc\s*=)[^>]*>/i', static function ($match) use ($isModule) {
+			$external = $match[0];
+			if ($isModule) $external = preg_replace('/\stype\s*=\s*(?:"[^"]*"|\'[^\']*\')/i', '', $external);
+			$attributes = ' data-no-minify="1"' . ($isModule ? ' type="module"' : '');
+			if (!preg_match('/\sdefer(?:\s|=|>)/i', $external)) $attributes .= ' defer';
+			return substr_replace($external, $attributes, strlen('<script'), 0);
+		}, $tag, 1);
 	}
 
 
@@ -245,7 +246,8 @@ class Front
 
 		// Load JS/CSS files
 		$theme = isset($map->options["theme"]) && isset($map->options["theme"]["name"]) ? $map->options["theme"]["name"] : "default";
-		static::addJsCss($theme, AppEngine::version($map->options));
+		$engine = AppEngine::version($map->options);
+		static::addJsCss($theme, $engine);
 		do_action('mapsvg_shortcode');
 
 		$width = isset($map->options["width"]) ? round((float)$map->options["width"], 2) : 1280;
@@ -253,23 +255,40 @@ class Front
 		$mapPadding =  round($height * 100 / $width, 2);
 
 		$loadingText = isset($map->options["loadingText"]) ? Map::sanitizeLoadingTextForOutput($map->options["loadingText"]) : "";
+		$containerId = 'mapsvg-' . $this->generateContainerId($map->id);
+		$mountKey = bin2hex(random_bytes(16));
+		$loadDb = ($map->options['database']['loadOnStart'] ?? false) === true;
+		$lazy = ($atts['lazy'] ?? '') === 'true';
+		$versionId = isset($atts['version']) ? AppPublishedVersion::id($atts['version']) : null;
+		$embed = wp_json_encode([
+			'containerId' => $containerId,
+			'mountKey' => $mountKey,
+			'engine' => $engine,
+			'id' => (int) $map->id,
+			'versionId' => $versionId,
+			'loadDb' => $loadDb,
+			'lazy' => $lazy,
+			'loadingText' => $loadingText,
+		], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+		wp_add_inline_script($engine === 8 ? 'mapsvg-legacy-v8' : 'mapsvg',
+			'if (!Array.isArray(window.mapsvgShortcodeEmbeds)) window.mapsvgShortcodeEmbeds = [];'
+			. 'window.mapsvgShortcodeEmbeds.push(' . $embed . ');', 'before');
 
 		// Generate DIV container with a CSS-ready preloader (visible before JS/CSS bundles).
 		$attributes = [
-			'id' => "mapsvg-" . $this->generateContainerId($map->id),
+			'id' => $containerId,
 			'data-id' => $map->id,
-                'data-engine' => AppEngine::version($map->options),
+			'data-engine' => $engine,
 			'class' => 'mapsvg',
 			'data-autoload' => 'true',
-			'data-load-db' => isset($map->options["database"]) && isset($map->options["database"]["loadOnStart"]) && $map->options["database"]["loadOnStart"] === true ? "true" : "false",
-			'data-loading-text' => $loadingText,
+			'data-mapsvg-mount' => $mountKey,
 			'style' => 'width: 100%; height: 0; padding-bottom: ' . $mapPadding . '%; position: relative;'
 		];
-		if (isset($atts['version'])) $attributes['data-version-id'] = AppPublishedVersion::id($atts['version']);
+		if ($versionId !== null) $attributes['data-version-id'] = $versionId;
 		if (isset($atts['selected']) && !empty($atts['selected'])) {
 			$attributes["selected"] = str_replace(' ', '_', $atts['selected']);
 		}
-		if (isset($atts['lazy']) && $atts["lazy"] === "true") {
+		if ($lazy) {
 			$attributes["data-lazy"] = "true";
 		}
 

@@ -21,47 +21,41 @@ class SVGFile extends File
 			$this->assertSvgFileName(basename($relativePath));
 		}
 
-		// Uploads: controller passes the inner $_FILES part (name, tmp_name, type, ...).
-		// Also accept a nested ['file' => [...]] shape if ever used.
-		if (isset($file['file']) && is_array($file['file'])) {
-			$this->assertUploadedSvg($file['file']);
-		} elseif (isset($file['tmp_name']) || (isset($file['name']) && array_key_exists('error', $file))) {
-			$this->assertUploadedSvg($file);
-			// Normalize stored name after checks
-			if (isset($file['name'])) {
-				$file['name'] = sanitize_file_name((string) $file['name']);
-				$this->assertSvgFileName($file['name']);
-			}
-		}
-
 		parent::__construct($file);
+	}
+
+	/** Read only PHP's actual multipart upload, optionally for an existing source. */
+	public static function fromUpload(array $upload, ?string $source = null): self
+	{
+		$name = $upload['name'] ?? null;
+		$type = $upload['type'] ?? '';
+		$path = $upload['tmp_name'] ?? null;
+		if (!is_string($path) || !is_string($name) || ($upload['error'] ?? null) !== UPLOAD_ERR_OK
+			|| !is_uploaded_file($path)) {
+			throw new \InvalidArgumentException('Choose an SVG file that uploaded successfully.', 400);
+		}
+		if (!is_string($type) || !in_array(strtolower($type), ['', 'image/svg+xml', 'text/xml', 'application/xml'], true)) {
+			throw new \InvalidArgumentException('Invalid file type: only SVG files are allowed', 400);
+		}
+		$file = new self(['relativeUrl' => $source, 'name' => sanitize_file_name($name)]);
+		$file->assertSvgFileName($name);
+		$file->assertSvgFileName($file->name);
+		$body = file_get_contents($path);
+		$document = new \DOMDocument();
+		// Legacy SVGs can declare a DTD. Do not load or substitute external entities.
+		if ($body === false || $body === '' || !$document->loadXML($body, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)
+			|| $document->documentElement->localName !== 'svg'
+			|| $document->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
+			throw new \InvalidArgumentException('The file is not a valid SVG document.', 400);
+		}
+		$file->setBody($body);
+		return $file;
 	}
 
 	public function convertUrlToServerPath($url)
 	{
 		$path = parent::convertUrlToServerPath($url);
 		return strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'svg' ? $path : '';
-	}
-
-	/**
-	 * Validate an uploaded file array (PHP $_FILES item shape).
-	 *
-	 * @param array $uploadedFile
-	 * @throws \Exception
-	 */
-	private function assertUploadedSvg(array $uploadedFile): void
-	{
-		$fileName = isset($uploadedFile['name']) ? (string) $uploadedFile['name'] : '';
-		$fileName = str_replace("\0", '', $fileName);
-		$this->assertSvgFileName(basename($fileName));
-
-		$mimeType = isset($uploadedFile['type']) ? strtolower((string) $uploadedFile['type']) : '';
-		if ($mimeType !== '') {
-			$allowedMimeTypes = ['image/svg+xml', 'text/xml', 'application/xml'];
-			if (!in_array($mimeType, $allowedMimeTypes, true)) {
-				throw new \Exception('Invalid file type: only SVG files are allowed', 400);
-			}
-		}
 	}
 
 	/**

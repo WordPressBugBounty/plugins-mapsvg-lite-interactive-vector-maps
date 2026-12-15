@@ -1119,8 +1119,17 @@ class Router
 				'methods' => 'POST',
 				'callback' => '\MapSVG\SVGFileController::reload',
 				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
+					return current_user_can('edit_posts') && current_user_can('upload_files');
+				},
+				'args' => array(
+					'file' => array(
+						'type' => 'object',
+						'required' => true,
+						'properties' => array('relativeUrl' => array('type' => 'string', 'required' => true, 'minLength' => 1)),
+						'additionalProperties' => false,
+					),
+					'updateTitles' => array('type' => 'boolean', 'default' => false),
+				),
 			)
 		));
 	}

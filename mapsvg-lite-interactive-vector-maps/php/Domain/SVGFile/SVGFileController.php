@@ -67,7 +67,7 @@ class SVGFileController extends Controller
 			if (!isset($files['file']) || !is_array($files['file'])) {
 				throw new \Exception('Choose an SVG file.', 400);
 			}
-			$file = new SVGFile($files['file']);
+			$file = SVGFile::fromUpload($files['file']);
 			$file->maybeSanitize(current_user_can('unfiltered_html'));
 			if ($requireGoogleOverlay) {
 				$metadata = MapAssetCatalog::svgBodyMetadata((string) $file->body, true);
@@ -130,10 +130,7 @@ class SVGFileController extends Controller
 				throw new \InvalidArgumentException('Choose an SVG upload and an existing MapSVG source.', 400);
 			}
 			$legacyApp = $request->get_param('mapsvg_legacy_app');
-			$file = new SVGFile($legacyApp ? $upload : ['relativeUrl' => $source] + $upload);
-			if (!is_string($file->body) || $file->body === '') {
-				throw new \InvalidArgumentException('Choose a nonempty SVG upload.', 400);
-			}
+			$file = SVGFile::fromUpload($upload, $legacyApp ? null : $source);
 			if ($legacyApp) {
 				$result = (new AppDraftStore())->saveLegacySvg((int) $legacyApp, $source, $file->body,
 					(int) $request->get_param('mapsvg_legacy_version'), get_current_user_id());
@@ -228,13 +225,23 @@ class SVGFileController extends Controller
 	 */
 	public static function reload($request)
 	{
-		$file = new SVGFile($request['file']);
-		$updateTitles = $request['updateTitles'] === 'true';
-		$regionSync = static::updateLastChanged($file, $updateTitles);
-		return self::render(array(
-			'file' => $file,
-			'regionSync' => $regionSync,
-		));
+		try {
+			$reference = $request['file'];
+			if (!is_array($reference) || count($reference) !== 1 || !is_string($reference['relativeUrl'] ?? null) || $reference['relativeUrl'] === '') {
+				throw new \InvalidArgumentException('Choose an existing MapSVG SVG.', 400);
+			}
+			$file = new SVGFile(['relativeUrl' => $reference['relativeUrl']]);
+			if ($file->serverPath === '') {
+				throw new \InvalidArgumentException('Choose an existing MapSVG SVG.', 400);
+			}
+			return self::render([
+				'file' => ['name' => $file->name, 'relativeUrl' => $file->relativeUrl],
+				'regionSync' => static::updateLastChanged($file, self::parseCreateNew($request['updateTitles'])),
+			]);
+		} catch (\Exception $error) {
+			$status = (int) $error->getCode();
+			return self::render(['error' => $error->getMessage()], $status >= 400 && $status <= 599 ? $status : 500);
+		}
 	}
 
 	/**

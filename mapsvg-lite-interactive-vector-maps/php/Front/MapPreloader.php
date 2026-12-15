@@ -28,7 +28,7 @@ class MapPreloader
 	}
 
 	/**
-	 * Preloader markup. $loadingText must already be sanitized (wp_kses_post).
+	 * Preloader markup. $loadingText must pass Map::sanitizeLoadingTextForOutput().
 	 *
 	 * @param string $loadingText
 	 * @return string

@@ -393,7 +393,8 @@ class Map extends Model implements \JsonSerializable
 		if (!is_string($text)) {
 			return '';
 		}
-		return wp_kses_post($text);
+		// Keep the same formatting elements as the browser preloader.
+		return wp_kses($text, array_fill_keys(['b', 'br', 'code', 'em', 'i', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u'], []));
 	}
 
 	/**

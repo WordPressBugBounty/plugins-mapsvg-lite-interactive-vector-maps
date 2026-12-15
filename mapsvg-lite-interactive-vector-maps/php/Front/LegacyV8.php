@@ -82,6 +82,6 @@ final class LegacyV8
         wp_add_inline_script('mapsvg-legacy-v8', 'window.mapsvgLegacyV8JavascriptEnabled=' .
             (\MapSVG\Core\JavascriptFeature::isEnabled() ? 'true' : 'false') . ';', 'before');
         wp_add_inline_script('mapsvg-legacy-v8', 'window.addEventListener("mapsvgLegacyV8Initialized", function () { if (!window.mapsvg || window.mapsvg instanceof HTMLElement) { window.mapsvg = window.mapsvgLegacyV8; window.MapSVG = Object.assign(window.MapSVGLegacyV8, { extensions: window.MapSVG?.extensions }); } });', 'before');
-        add_filter('script_loader_tag', static function ($tag, $handle) { return $handle === 'mapsvg-legacy-v8' ? str_replace('<script ', '<script type="module" data-no-minify="1" ', $tag) : $tag; }, 20, 2);
+        add_filter('script_loader_tag', '\MapSVG\Front::add_module_to_mapsvg_script', 10, 3);
     }
 }

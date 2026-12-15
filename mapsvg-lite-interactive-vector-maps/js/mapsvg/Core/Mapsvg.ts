@@ -31,7 +31,7 @@ if (typeof $ === "undefined") {
 // import { FormBuilder } from "../FormBuilder/FormBuilder"
 import type { MapSVGMap } from "../Map/Map"
 import { ResizeSensor } from "./ResizeSensor"
-import { deepMerge } from "./Utils"
+import { shortcodeEmbed } from "../Map/embeddedContent.js"
 
 export type MapsvgRoutes = {
   // WP ajaxurl
@@ -207,25 +207,16 @@ export class Mapsvg implements MapSVGProps {
   }
 
   loadMap(container: HTMLElement) {
-    const {
-      id: _id,
-      svgFileLastChanged: _svgFileLastChanged,
-      viewBox: _viewBox,
-      loadDb,
-      versionId: _publishedVersionId,
-      ...rest
-    } = container.dataset
-
-    const id = Number(_id)
-    const svgFileLastChanged = Number(_svgFileLastChanged)
-    if (typeof loadDb !== "undefined") {
-      deepMerge(rest, { database: { loadOnStart: loadDb === "true" } })
-    }
+    const embed = shortcodeEmbed(container, 9)
+    if (!embed) return
 
     setTimeout(() => {
-      new window.mapsvg.map(container.id, { id, options: { id, ...rest }, svgFileLastChanged }, {
+      if (!container.isConnected) return
+      const { id, loadDb, loadingText, versionId } = embed
+      new window.mapsvg.map(container, { id, options: { id, loadingText } }, {
         prefetch: true,
-        publishedVersionId: _publishedVersionId === undefined ? undefined : Number(_publishedVersionId),
+        prefetchObjects: loadDb,
+        publishedVersionId: versionId ?? undefined,
       })
     }, 5)
   }
@@ -252,9 +243,11 @@ export class Mapsvg implements MapSVGProps {
 
   loadMaps() {
     this.unloadMaps()
-    const containers = document.querySelectorAll<HTMLElement>('.mapsvg[data-autoload="true"]:not([data-engine="8"])')
+    const containers = document.querySelectorAll<HTMLElement>('.mapsvg[data-mapsvg-mount]')
     containers.forEach((container) => {
-      if (container.dataset.lazy === "true") {
+      const embed = shortcodeEmbed(container, 9)
+      if (!embed) return
+      if (embed.lazy) {
         this.lazyLoadMap(container)
       } else {
         this.loadMap(container)
@@ -263,10 +256,10 @@ export class Mapsvg implements MapSVGProps {
     this.loaded = true
   }
   unloadMaps() {
-    const autoloadContainers = document.querySelectorAll('.mapsvg[data-autoload="true"]:not([data-engine="8"])')
+    const autoloadContainers = document.querySelectorAll('.mapsvg[data-mapsvg-mount]')
     autoloadContainers.forEach((container) => {
-      const mapId = container.getAttribute("id")
-      const mapInstance = this.getByContainerId(mapId)
+      if (!shortcodeEmbed(container, 9)) return
+      const mapInstance = this.instances.find(instance => instance.container === container)
       if (mapInstance) {
         mapInstance.destroy()
       }

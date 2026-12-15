@@ -24,16 +24,6 @@ class File implements FileInterface
         if (isset($file['name'])) {
             $this->setName($file['name']);
         }
-        if (isset($file['tmp_name'])) {
-            require_once(ABSPATH . 'wp-admin/includes/file.php');
-            WP_Filesystem();
-            global $wp_filesystem;
-
-            if ($wp_filesystem->exists($file['tmp_name'])) {
-                $data = $wp_filesystem->get_contents($file['tmp_name']);
-                $this->setBody($data);
-            }
-        }
         if (!function_exists('wp_get_current_user')) {
             include_once(ABSPATH . "wp-includes/pluggable.php");
         }

@@ -30,6 +30,7 @@ import { EventWithData, Events } from "../Core/Events"
 import { mapsvgCore } from "@/Core/Mapsvg"
 import { ensureIconFontFace } from "@/Core/ensureIconFontFace"
 import { ensureLoadingCriticalCss } from "@/Map/mapPreloader"
+import { passiveMapSvg, renderLoadingText, svgRequestUrl } from "./embeddedContent.js"
 
 import {
   MiddlewareHandler,
@@ -48,10 +49,8 @@ import utils, {
   getNestedValue,
   isNumber,
   isPhone,
-  isRemoteUrl,
   isTablet,
   mergeMapOptions,
-  sameDomain,
   splitObjectAndField,
   ucfirst,
 } from "@/Core/Utils"
@@ -770,6 +769,8 @@ export class MapSVGMap {
     params: {
       // Map options can be prefetched on start from an API endpoint
       prefetch?: boolean
+      /** Initial object-data request for a server-rendered shortcode. */
+      prefetchObjects?: boolean
       /** Immutable published snapshot selected by this shortcode instance. */
       publishedVersionId?: number
       inBackend?: boolean
@@ -839,7 +840,7 @@ export class MapSVGMap {
   }
 
   loadSvgFile(svgFileUrl, svgFileLastChanged = 1): Promise<void | Response> {
-    const load = () => fetch(svgFileUrl + "?version=" + (svgFileLastChanged || ""))
+    const load = () => fetch(svgRequestUrl(svgFileUrl, mapsvgCore.routes.home, svgFileLastChanged))
       .then(async (response) => {
         if (!response.ok) {
           if (response.status === 404) {
@@ -863,16 +864,15 @@ export class MapSVGMap {
         const parser = new DOMParser()
         const svgData = parser.parseFromString(svgFileString, "image/svg+xml")
 
-        setTimeout(() => {
-          this.renderSvgData(svgData)
-          this.svgFileLoaded = true
-          this.reloadRegions()
+        await new Promise<void>((resolve) => setTimeout(resolve, 500))
+        if (!this.renderSvgData(svgData)) throw new Error("MapSVG: Invalid map SVG.")
+        this.svgFileLoaded = true
+        this.reloadRegions()
 
-          // The initial map loading process is finished, remove the first afterLoad blocker
-          this.decrementAfterloadBlockers()
+        // The initial map loading process is finished, remove the first afterLoad blocker
+        this.decrementAfterloadBlockers()
 
-          this.svgFileLoadedResolve(true)
-        }, 500)
+        this.svgFileLoadedResolve(true)
       })
       .catch((error) => {
         // Editor callers must be able to leave the loading state when an asset is unavailable.
@@ -919,10 +919,7 @@ export class MapSVGMap {
       this.events.trigger(MapEventType.BEFORE_INIT, { options: this.options })
 
       this.createContainers()
-      const svgFileUrl =
-        isRemoteUrl(this.options.source) && !sameDomain(this.options.source, mapsvgCore.routes.home)
-          ? mapsvgCore.routes.api + `maps/${this.id}/svg`
-          : this.urlToRelativePath(this.options.source)
+      const svgFileUrl = this.mapSvgSourceUrl()
       this.loadSvgFile(svgFileUrl, this.svgFileLastChanged).then(async () => {
         await this.svgFileLoadedPromise
         this.loadMockRegions()
@@ -946,7 +943,7 @@ export class MapSVGMap {
       const dataTypes = []
 
       const withData =
-        this.options?.database?.loadOnStart === true || this.inBackend
+        (this.extras.prefetchObjects ?? this.options?.database?.loadOnStart) === true || this.inBackend
           ? "objects,regions"
           : "regions"
       // If map options are not specified then fetch them from the server
@@ -1052,13 +1049,7 @@ export class MapSVGMap {
           // Set beforeLoad event and then trigger it, before applying the options
           this.events.trigger(MapEventType.BEFORE_INIT, { options: this.options })
           this.createContainers()
-          const svgFileUrl =
-            isRemoteUrl(this.options.source) &&
-            !sameDomain(this.options.source, mapsvgCore.routes.home)
-              ? // proxy SVG file loading if it's on another domain
-                mapsvgCore.routes.api + `maps/${this.id}/svg` + (versionQuery ? `?${versionQuery.slice(1)}` : "")
-              : // otherwise load the file directly
-                this.urlToRelativePath(this.options.source)
+          const svgFileUrl = this.mapSvgSourceUrl(!this.inBackend ? this.extras.publishedVersionId : undefined)
           this.loadSvgFile(svgFileUrl, this.svgFileLastChanged)
 
           // Need to await loading viewBox and geoViewBox from SVG file, to be able to add locations from repo.loadDataFromResponse()
@@ -1321,6 +1312,17 @@ export class MapSVGMap {
     if (url.indexOf("//") === 0) url = url.replace(/^\/\/[^/]+/, "").replace("//", "/")
     else url = url.replace(/^.*:\/\/[^/]+/, "").replace("//", "/")
     return url
+  }
+
+  private mapSvgSourceUrl(versionId?: number): string {
+    const home = new URL(mapsvgCore.routes.home, window.location.href)
+    const source = new URL(this.options.source, home)
+    if (source.host === home.host && (source.protocol === "http:" || source.protocol === "https:")) {
+      return this.urlToRelativePath(this.options.source)
+    }
+    const proxy = new URL(mapsvgCore.routes.api + `maps/${this.id}/svg`, home)
+    if (versionId !== undefined) proxy.searchParams.set("mapsvg_version", String(versionId))
+    return proxy.href
   }
 
   /**
@@ -9808,11 +9810,13 @@ export class MapSVGMap {
     return this.getLocationContainer(name) || this.containers[name]
   }
 
-  private renderSvgData(xmlData) {
+  private renderSvgData(xmlData: Document): boolean {
     // Default width/height/viewBox from SVG
 
     // Clean memory
-    const svgTag = $(xmlData).find("svg")
+    const svg = passiveMapSvg(xmlData)
+    if (!svg) return false
+    const svgTag = $(svg)
 
     this.containers.svg = svgTag[0]
 
@@ -9864,6 +9868,7 @@ export class MapSVGMap {
           $(elem).attr("data-stroke-width", width.replace("px", ""))
         }
       })
+    return true
   }
 
   private setFilterOut() { return this.directoryModule()?.setFilterOut.call(this, this.directoryServices()) }
@@ -9926,33 +9931,9 @@ export class MapSVGMap {
     }
   }
 
-  /**
-   * Renders loading text safely.
-   * Plain text uses textContent; limited HTML (from unfiltered_html + wp_kses_post) is
-   * inserted after stripping scripts, embeds, and event-handler attributes.
-   */
+  /** Loading messages share the embedded content allowlist across both engines. */
   private applyLoadingText(el: HTMLElement, message: string): void {
-    const text = message || ""
-    if (!/<[a-z]/i.test(text)) {
-      el.textContent = text
-      return
-    }
-    el.textContent = ""
-    const template = document.createElement("template")
-    template.innerHTML = text
-    template.content
-      .querySelectorAll("script, iframe, object, embed, link, meta")
-      .forEach((node) => node.remove())
-    template.content.querySelectorAll("*").forEach((node) => {
-      for (const attr of Array.from(node.attributes)) {
-        const name = attr.name.toLowerCase()
-        const value = attr.value.trim().toLowerCase()
-        if (name.startsWith("on") || value.startsWith("javascript:")) {
-          node.removeAttribute(attr.name)
-        }
-      }
-    })
-    el.appendChild(template.content)
+    renderLoadingText(el, message)
   }
 
   private addLoadingMessage(): void {
