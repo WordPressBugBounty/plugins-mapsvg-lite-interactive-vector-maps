@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 9.0.24
+Stable tag: 9.0.25
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,10 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.0.25 =
+* Fix (Lite): SVG maps display linked images from the same site again, including WebP backgrounds and images referenced by relative paths. This also fixes the editor preview.
+* This update covers the v9 engine and older maps rendered by Lite. Older maps rendered by a paid add-on still use its bundled viewer.
 
 = 9.0.24 =
 * Security (All plans, Lite core): Strengthened permissions and file validation when reloading SVG maps.

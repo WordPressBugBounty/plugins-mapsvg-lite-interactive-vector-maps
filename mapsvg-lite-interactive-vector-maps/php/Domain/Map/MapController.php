@@ -72,6 +72,12 @@ class MapController extends Controller
 			return self::render($response, 200);
 		}
 
+		$source = $map->options['source'] ?? null;
+		if (is_string($source) && SvgAssetRegistry::managedSource($source)) {
+			$bases = (new SvgAssetRegistry())->imageBases([$source]);
+			if (isset($bases[$source])) $response['svgImageBase'] = $bases[$source];
+		}
+
 		try {
 
 		$withData = isset($request["withData"]) ? explode(",", $request["withData"]) : false;

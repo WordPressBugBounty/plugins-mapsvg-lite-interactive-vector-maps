@@ -129,6 +129,12 @@ final class AppDraftController
                     break;
                 default: throw new \InvalidArgumentException('Unknown draft operation.', 400);
             }
+            // Preview metadata stays outside the persisted authoring snapshot.
+            if (isset($result['drafts'])) {
+                $result['drafts'] = self::withImageBases($result['drafts']);
+            } elseif (isset($result['draft']['snapshot'])) {
+                $result['draft'] = self::withImageBases([$result['draft']])[0];
+            }
             $response = new \WP_REST_Response($result, 200);
             $response->header('Cache-Control', 'private, no-store, max-age=0');
             return $response;
@@ -136,6 +142,16 @@ final class AppDraftController
             $status = in_array($error->getCode(), [400, 403, 404, 409, 413, 422, 503], true) ? $error->getCode() : 500;
             return new \WP_Error('mapsvg_app_draft_' . $status, $status === 500 ? 'App storage operation failed. Your local copy is retained.' : $error->getMessage(), ['status' => $status]);
         }
+    }
+
+    private static function withImageBases(array $drafts): array
+    {
+        $sources = array_map(static fn($draft) => $draft['snapshot']['options']['source'] ?? null, $drafts);
+        $bases = (new SvgAssetRegistry())->imageBases($sources);
+        foreach ($sources as $index => $source) {
+            if (is_string($source) && isset($bases[$source])) $drafts[$index]['svgImageBase'] = $bases[$source];
+        }
+        return $drafts;
     }
 
     public static function containsApp(string $content, int $mapId): bool

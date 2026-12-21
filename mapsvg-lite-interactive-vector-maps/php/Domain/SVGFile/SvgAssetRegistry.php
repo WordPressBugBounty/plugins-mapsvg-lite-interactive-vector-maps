@@ -93,6 +93,31 @@ final class SvgAssetRegistry
         return $id ? $this->revisionRow((int) $id) : null;
     }
 
+    /** Import copies only the drawing. Resolve its relative images beside the original file. */
+    public function imageBases(array $sources): array
+    {
+        $keys = [];
+        foreach ($sources as $source) {
+            if (is_string($source) && self::managedSource($source)) $keys[$source] = hash('sha256', $source);
+        }
+        if (!$keys || !$this->available()) return [];
+
+        // Resolve a whole draft index in one query, including edits derived from bundled templates.
+        $placeholders = implode(',', array_fill(0, count($keys), '%s'));
+        $rows = $this->db->get_results($this->db->prepare(
+            "SELECT r.source, COALESCE(a.origin_source, parent.origin_source) AS original
+             FROM `{$this->revisions}` r JOIN `{$this->assets}` a ON a.id=r.asset_id
+             LEFT JOIN `{$this->assets}` parent ON parent.id=a.derived_from_asset_id
+             WHERE r.source_key IN ({$placeholders})", ...array_values($keys)
+        ), ARRAY_A);
+        $bases = [];
+        foreach ($rows ?: [] as $row) {
+            if (!isset($keys[$row['source']]) || !$row['original']) continue;
+            $bases[$row['source']] = ['source' => $row['source'], 'directory' => rtrim(dirname($row['original']), '/') . '/'];
+        }
+        return $bases;
+    }
+
     /** Import is idempotent by exact source and bytes, never filename similarity. */
     public function importSource(string $source, ?string $name = null): array
     {

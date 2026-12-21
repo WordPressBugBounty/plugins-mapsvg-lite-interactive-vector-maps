@@ -30,7 +30,7 @@ import { EventWithData, Events } from "../Core/Events"
 import { mapsvgCore } from "@/Core/Mapsvg"
 import { ensureIconFontFace } from "@/Core/ensureIconFontFace"
 import { ensureLoadingCriticalCss } from "@/Map/mapPreloader"
-import { passiveMapSvg, renderLoadingText, svgRequestUrl } from "./embeddedContent.js"
+import { passiveMapSvg, renderLoadingText, svgRequestUrl, type SvgImageBase } from "./embeddedContent.js"
 
 import {
   MiddlewareHandler,
@@ -699,6 +699,7 @@ export class MapSVGMap {
   popoverShowingFor: MapObject
 
   svgFileLastChanged: number
+  private svgImageBase?: SvgImageBase
 
   changedFields: any
   changedSearch: any
@@ -726,6 +727,7 @@ export class MapSVGMap {
     // Map options can be prefetched on start from an API endpoint
     prefetch?: boolean
     publishedVersionId?: number
+    svgImageBase?: SvgImageBase
     inBackend?: boolean
     resolvePrefetchedOptions?: (savedOptions: MapOptions) => MapOptions | undefined
     /** Runtime-only per-child transport/lifecycle; native code owns construction. */
@@ -773,6 +775,8 @@ export class MapSVGMap {
       prefetchObjects?: boolean
       /** Immutable published snapshot selected by this shortcode instance. */
       publishedVersionId?: number
+      /** Original directory of the preview draft's pinned drawing. */
+      svgImageBase?: SvgImageBase
       inBackend?: boolean
       /**
        * Optional admin/editor hook that can replace the saved server options
@@ -984,6 +988,7 @@ export class MapSVGMap {
           this.globalQueriesEnabled = res.globalQueriesEnabled === true
           this.version = mapData.version
           this.svgFileLastChanged = mapData.svgFileLastChanged
+          this.svgImageBase = res.svgImageBase
 
           const resolvedPrefetchedOptions =
             this.extras.resolvePrefetchedOptions?.(mapData.options)
@@ -9814,7 +9819,12 @@ export class MapSVGMap {
     // Default width/height/viewBox from SVG
 
     // Clean memory
-    const svg = passiveMapSvg(xmlData)
+    const svg = passiveMapSvg(
+      xmlData,
+      this.options.source,
+      mapsvgCore.routes.home,
+      this.extras.svgImageBase ?? this.svgImageBase,
+    )
     if (!svg) return false
     const svgTag = $(svg)
 
