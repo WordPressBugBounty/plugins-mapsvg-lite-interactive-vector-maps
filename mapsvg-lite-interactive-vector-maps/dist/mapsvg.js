@@ -1,2 +1,2 @@
-import"./tslib.es6-H6DH7edq.js";export{a as Map,M as Mapsvg,m as mapsvgCore}from"./Mapsvg-CzcLshyk.js";
+import"./tslib.es6-PtxJnU22.js";export{a as Map,M as Mapsvg,m as mapsvgCore}from"./Mapsvg-DOVtvb_u.js";
 //# sourceMappingURL=mapsvg.js.map

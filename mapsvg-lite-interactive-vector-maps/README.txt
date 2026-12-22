@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 9.0.25
+Stable tag: 9.0.26
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,11 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.0.26 =
+* Fix (All plans, Lite core) - The location picker keeps your current zoom when you click a geo-calibrated SVG map or enter coordinates. It pans only when the marker would be out of view. Google Maps still zooms to level 15.
+* Fix (All plans, Lite core) - You can now place the first marker at zero latitude or longitude, including 0,0.
+* Fix (Paid add-ons and Demo) - Older maps using the bundled v8 viewer display linked images from the same site again, including WebP backgrounds and relative paths.
 
 = 9.0.25 =
 * Fix (Lite): SVG maps display linked images from the same site again, including WebP backgrounds and images referenced by relative paths. This also fixes the editor preview.
