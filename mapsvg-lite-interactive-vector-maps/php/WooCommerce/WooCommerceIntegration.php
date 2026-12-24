@@ -105,6 +105,11 @@ final class WooCommerceIntegration
 		$post->sale_price       = $product->get_sale_price();
 		$post->sku              = $product->get_sku();
 		$post->is_in_stock      = $product->is_in_stock();
+		// Expose only WooCommerce's public availability states for map rules.
+		$status = $product->get_stock_status();
+		if (in_array($status, array('instock', 'outofstock', 'onbackorder'), true)) {
+			$post->stock_status = $status;
+		}
 		$post->is_on_sale       = $product->is_on_sale();
 		$post->is_purchasable   = $product->is_purchasable();
 		$post->short_description = apply_filters(

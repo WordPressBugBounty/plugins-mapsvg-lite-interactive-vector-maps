@@ -158,7 +158,16 @@ export class Model {
               ? JSON.parse(params[fieldName])
               : params[fieldName]
           break
-        case "post":
+        case "post": {
+          const post = params[fieldName]
+          // Existing WooCommerce rules and templates use this array path.
+          // Derive it locally from the public status, without fetching protected meta.
+          this._data[fieldName] =
+            post?.post_type === "product" && ["instock", "outofstock", "onbackorder"].includes(post.stock_status)
+              ? { ...post, meta: { ...post.meta, _stock_status: [post.stock_status] } }
+              : post
+          break
+        }
         case "select":
         case "radio":
         default:

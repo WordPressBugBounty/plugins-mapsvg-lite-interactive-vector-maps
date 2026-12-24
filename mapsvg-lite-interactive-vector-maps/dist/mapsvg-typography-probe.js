@@ -1,2 +1,2 @@
-import{_ as o}from"./tslib.es6-PtxJnU22.js";import{r as t}from"./themeTypography-i3EiE1bo.js";function e(){return o(this,void 0,void 0,(function*(){const o=t(document);window.parent.postMessage({type:"mapsvg:theme-typography",typography:o},window.location.origin)}))}"complete"===document.readyState?e():window.addEventListener("load",(()=>{e()}),{once:!0});
+import{_ as o}from"./tslib.es6-f5vqKjSL.js";import{r as t}from"./themeTypography-DfhgMLZ7.js";function e(){return o(this,void 0,void 0,(function*(){const o=t(document);window.parent.postMessage({type:"mapsvg:theme-typography",typography:o},window.location.origin)}))}"complete"===document.readyState?e():window.addEventListener("load",(()=>{e()}),{once:!0});
 //# sourceMappingURL=mapsvg-typography-probe.js.map

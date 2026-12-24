@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace MapSVG\DataLayer\Compatibility;
 
+use MapSVG\DataLayer\Post\WordPressPostEnricher;
 use MapSVG\Geocoding;
 use MapSVG\LocationGeocodingStatus;
 use MapSVG\Schema;
 
 /**
- * Exact legacy Repository record codec kept for the bounded rollback/public
+ * Legacy Repository record codec kept for the bounded rollback/public
  * compatibility surface.
  *
  * This owns the historical encodeParams/decodeParams behavior without keeping
@@ -268,65 +269,7 @@ final class LegacyRepositoryRecordCodec
     				break;
     			case 'post':
     				if (!empty($data['post'])) {
-    					$data_formatted['post'] = (int)$data['post'];
-    					$data_formatted['post'] = get_post((int)$data['post']);
-    					if ($data_formatted['post']) {
-    						$data_formatted['post']->id = $data_formatted['post']->ID;
-
-    						// $data_formatted['post']->post_content = wpautop($data_formatted['post']->post_content);
-    						// $data_formatted['post']->post_content = apply_filters( 'the_content', do_blocks( preg_replace( '/\[mapsvg.*?\]/', '', $data_formatted['post']->post_content ) ) );
-
-    						$data_formatted['post']->post_content = preg_replace('/\[mapsvg.*?\]/', '', $data_formatted['post']->post_content);
-
-    						if (has_blocks($data_formatted['post']->post_content)) {
-    							$blocks = parse_blocks($data_formatted['post']->post_content);
-    							$content_markup = '';
-    							foreach ($blocks as $block) {
-    								// render_block renders a single block into a HTML string
-    								$content_markup .= render_block($block);
-    							}
-    							global $wp_embed;
-    							$content_markup = $wp_embed->autoembed(do_blocks($content_markup)); //render youtube block properly
-    							$data_formatted['post']->post_content = wpautop($content_markup);
-    						}
-
-    						$data_formatted['post']->url = get_permalink($data_formatted['post']);
-    						$data_formatted['post']->image = get_the_post_thumbnail_url($data_formatted['post']->ID, 'full');
-    						$data_formatted['post']->images = array(
-    							'thumbnail' => get_the_post_thumbnail_url($data_formatted['post']->ID, 'thumbnail'),
-    							'medium' => get_the_post_thumbnail_url($data_formatted['post']->ID, 'medium'),
-    							'large' => get_the_post_thumbnail_url($data_formatted['post']->ID, 'large'),
-    							'full' => get_the_post_thumbnail_url($data_formatted['post']->ID, 'full')
-    						);
-    						// Get ACF fields
-    						if (self::isAcfActive()) {
-    							$data_formatted['post']->acf = get_fields($data['post']);
-    						}
-    						// Get Metabox fields
-    						if (self::isMetaboxActive()) {
-    							$metabox_fields = rwmb_get_object_fields($data_formatted['post']->ID);
-    							$data_formatted['post']->metabox = [];
-    							foreach ($metabox_fields as $field_id => $field) {
-    								$data_formatted['post']->metabox[$field_id] = rwmb_get_value($field_id, [], $data_formatted['post']->ID);
-    							}
-    						}
-    						$data_formatted['post']->meta = get_post_meta($data_formatted['post']->ID);
-
-    						// Add all taxonomies
-    						$taxonomies = get_object_taxonomies($data_formatted['post']->post_type);
-    						$data_formatted['post']->taxonomy = array();
-    						foreach ($taxonomies as $taxonomy) {
-    							$terms = get_the_terms($data_formatted['post']->ID, $taxonomy);
-    							if (!is_wp_error($terms) && !empty($terms)) {
-    								$data_formatted['post']->taxonomy[$taxonomy] = $terms;
-    							} else {
-    								$data_formatted['post']->taxonomy[$taxonomy] = array();
-    							}
-    						}
-
-    						// Allow users adding more data to the post object
-    						$data_formatted['post'] = apply_filters('mapsvg_format_post_data', $data_formatted['post']);
-    					}
+                        $data_formatted['post'] = (new WordPressPostEnricher())->enrich($data['post']);
     				}
     				break;
     			case 'checkbox':
@@ -406,15 +349,5 @@ final class LegacyRepositoryRecordCodec
             );
         }
         return $object;
-    }
-
-    private static function isAcfActive(): bool
-    {
-        return function_exists('get_fields');
-    }
-
-    private static function isMetaboxActive(): bool
-    {
-        return function_exists('rwmb_meta');
     }
 }
