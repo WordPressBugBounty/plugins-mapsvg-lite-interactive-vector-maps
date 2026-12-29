@@ -96,14 +96,14 @@ export function wrapTemplatePartialHtml(name: string, html: string): string {
 /**
  * Rewrite {{>name}} / {{#>name}} to map-scoped {{>name-{mapId}}} so partials
  * from dual registration resolve per map. Skips names already ending with -{mapId}.
- * Raw options.templates html stays unscoped; only compile source is rewritten.
+ * Saved HTML may already be scoped. Only the compile source is rewritten.
  */
 export function rewritePartialRefs(html: string, mapId: string | number): string {
   if (!html) {
     return html
   }
   const suffix = "-" + String(mapId)
-  return html.replace(/\{\{(#?>)\s*([A-Za-z_][\w]*)/g, (match, kind: string, name: string) => {
+  return html.replace(/\{\{(#?>)\s*([A-Za-z_][\w-]*)/g, (match, kind: string, name: string) => {
     if (name.endsWith(suffix)) {
       return match
     }

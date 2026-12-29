@@ -39,7 +39,7 @@ export interface MapOptionsContract extends MapSettingsBase {
   /** Drag/pan controls. Does not control mouse wheel zoom; use zoom.mousewheel. */
   scroll?: { on?: boolean; limit?: boolean; background?: boolean; spacebar?: boolean }
   controls?: { zoom?: boolean; zoomReset?: boolean; userLocation?: boolean; previousMap?: boolean; location?: string }
-  tooltips?: OverlaySettings
+  tooltips?: TooltipSettings
   popovers?: OverlaySettings
   detailsView?: DetailsSettings
   mobileView?: { labelMap?: string; labelList?: string; labelClose?: string; showMapOnClick?: boolean }
@@ -117,6 +117,12 @@ export interface ZoomSettings {
 export interface OverlaySettings {
   on?: boolean; position?: string; template?: string; centerOn?: boolean; width?: Length
   maxWidth?: Length; minWidth?: Length; maxHeight?: Length; mobileFullscreen?: boolean; resetViewboxOnClose?: boolean
+}
+export interface TooltipSettings extends OverlaySettings {
+  /** CSS foreground color. The tooltip background is stored in colors.tooltip. */
+  textColor?: string
+  /** Font size in pixels. Clear the value to use the map's typography. */
+  fontSize?: number | ""
 }
 export interface DetailsSettings {
   location?: string; width?: Length; mobileFullscreen?: boolean; containerId?: string; margin?: string | number

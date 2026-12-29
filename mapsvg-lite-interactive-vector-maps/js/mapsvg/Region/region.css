@@ -47,3 +47,55 @@
 .mapsvg-region-label:empty {
   display: none;
 }
+
+/* Records remain editable even when a status disables visitor interaction. */
+.mapsvg[data-record-editor="regions"] .mapsvg-region {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+.mapsvg[data-record-editor="regions"] .mapsvg-marker {
+  pointer-events: none;
+}
+.mapsvg[data-record-editor="objects"] .mapsvg-region {
+  pointer-events: none;
+}
+.mapsvg[data-record-editor="objects"] .mapsvg-marker.mapsvg-record-selected,
+.mapsvg .mapsvg-position-marker {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Only the transient form marker can be dragged. The stored pin returns on close. */
+.mapsvg[data-position-preview] .mapsvg-marker.mapsvg-record-selected {
+  display: none !important;
+}
+.mapsvg[data-record-create],
+.mapsvg[data-position-editor],
+.mapsvg[data-position-editor] .mapsvg-region {
+  cursor: crosshair;
+}
+.mapsvg[data-position-editor] .mapsvg-marker,
+.mapsvg[data-position-editor] .mapsvg-marker-cluster,
+.mapsvg .mapsvg-position-marker {
+  pointer-events: none;
+}
+.mapsvg .mapsvg-position-marker {
+  z-index: 10;
+  transition: none;
+}
+/* Match the initial Marker size until the image loads, regardless of alt text. */
+.mapsvg .mapsvg-position-marker .mapsvg-marker-image[src=""] {
+  display: block;
+  width: 15px;
+  height: 24px;
+}
+.mapsvg[data-record-create] .mapsvg-position-marker {
+  pointer-events: auto;
+}
+.mapsvg[data-position-editor] .mapsvg-position-marker {
+  display: block !important;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}

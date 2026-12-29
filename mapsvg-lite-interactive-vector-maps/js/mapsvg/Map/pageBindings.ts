@@ -21,6 +21,12 @@ export function bindingPageSize(binding: PageBinding, queryTake?: number): numbe
   return binding.pagination.on ? binding.pagination.perpage : queryTake ?? 5000
 }
 
+/** Pager text can change without retiring a read, resetting filters or replacing a record draft. */
+export function bindingDataKey(pageId: string | undefined, { pagination, ...binding }: PageBinding): string {
+  const { on, perpage, showIn } = pagination
+  return JSON.stringify([pageId, binding, on, perpage, showIn])
+}
+
 /** Presentation only. Legacy controls retain their original placement until explicitly edited. */
 export function showComponentPagination(options: any, component: "map" | "directory", pageId = initialBindingPageId(options)): boolean {
   const explicit = component === "map" ? options?.showPagination : options?.menu?.showPagination

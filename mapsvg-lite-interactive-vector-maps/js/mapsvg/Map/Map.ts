@@ -11,7 +11,7 @@ import { applyContainerBackground } from "../Layout/ContainerStyles"
 import { applyStackChildLayout, applyStackContentLayout, filterLayoutPadding, setStackComponentOpen, stackComponentLayout } from "../Layout/StackLayout"
 import { TypographyRuntime } from "../Core/TypographyRuntime"
 import { DEFAULT_TYPOGRAPHY, type TypographyOptions } from "../Core/typography"
-import { readPageBinding, initialBindingPageId, componentBindingRole, showComponentPagination, removeEmptyLegacySources, type BindingRole } from "./pageBindings"
+import { bindingDataKey, readPageBinding, initialBindingPageId, componentBindingRole, showComponentPagination, removeEmptyLegacySources, type BindingRole } from "./pageBindings"
 /// <reference types="@types/google.maps" />
 // import {} from "googlemaps";
 import { createContextualChild } from "./loadAnotherMap"
@@ -80,6 +80,7 @@ import {
 } from "../Location/Location"
 import { MapObject, MapObjectEvent, MapObjectType } from "../MapObject/MapObject"
 import { Marker } from "../Marker/Marker"
+import { bindRecordPointer, createRecordPosition, type RecordPoint } from "./recordPosition"
 import { WorldCopies } from "../Marker/WorldCopies"
 import { MarkerSpread } from "../Marker/MarkerSpread"
 import type { MarkerCluster } from "../MarkerCluster/MarkerCluster"
@@ -99,6 +100,7 @@ import {
   MapOptions,
   RegionOptionsCollection,
 } from "./OptionsInterfaces/MapOptions"
+import type { TooltipSettings } from "./OptionsInterfaces/MapOptionsContract"
 import { ToolbarController } from "./Toolbar"
 import { GeoViewBox, ViewBox } from "./ViewBox"
 import {
@@ -201,7 +203,7 @@ export type ZoomLevel = {
 export class MapSVGMap {
   private legacyApiSchemas: Partial<Record<BindingRole, any>> = {}
   activePageId: string
-  private pageBindingKeys: Partial<Record<BindingRole, string>> = {}
+  private pageBindingKeys: Partial<Record<BindingRole, { data: string; next: string; prev: string }>> = {}
 
   private pageRepositorySchema(role: BindingRole) {
     const legacyApi = this.legacyApiSchemas[role]
@@ -225,39 +227,47 @@ export class MapSVGMap {
     this.refreshPageBindings()
   }
 
-  private applyPageBinding(role: BindingRole, repository: Repository, refresh = false): boolean {
+  private applyPageBinding(role: BindingRole, repository: Repository, refresh = false): "data" | "labels" | undefined {
     const binding = this.getPageBinding(role)
-    const key = JSON.stringify([this.activePageId, binding])
-    if (refresh && key === this.pageBindingKeys[role]) return false
-    this.pageBindingKeys[role] = key
+    const data = bindingDataKey(this.activePageId, binding)
+    const { next, prev } = binding.pagination
+    const previous = this.pageBindingKeys[role]
+    this.pageBindingKeys[role] = { data, next, prev }
+    if (refresh && previous?.data === data) {
+      return previous.next !== next || previous.prev !== prev ? "labels" : undefined
+    }
     if (refresh) {
       repository.invalidateReads(true)
       repository.setSchema?.(new Schema(this.pageRepositorySchema(role)))
     }
     repository.query.resetFilters(binding.initialFilters)
     repository.query.page = 1
-    return true
+    return "data"
   }
 
   refreshPageBindings(): void {
     if (!this.globalQueriesEnabled) return
     let changed = false
+    let labelsChanged = false
     for (const role of ["objects", "regions"] as const) {
       const repository = role === "objects" ? this.objectsRepository : this.regionsRepository
       if (!repository) continue
-      if (!this.applyPageBinding(role, repository, true)) continue
+      const change = this.applyPageBinding(role, repository, true)
+      if (change === "labels") labelsChanged = true
+      if (change !== "data") continue
       changed = true
       if (repository.loaded || repository.hasStartedRead) {
         repository.objects.clear()
         repository.reload({ initial: true })
       }
     }
-    if (!changed) return
-    this.startDatabaseAutoRefetch()
-    this.startRegionsAutoRefetch()
-    if (this.controllers?.filters) this.setFilters()
-    if (this.controllers?.directory) this.loadDirectory()
-    if (this.containersCreated) this.setPagination()
+    if (changed) {
+      this.startDatabaseAutoRefetch()
+      this.startRegionsAutoRefetch()
+      if (this.controllers?.filters) this.setFilters()
+      if (this.controllers?.directory) this.loadDirectory()
+    }
+    if ((changed || labelsChanged) && this.containersCreated) this.setPagination()
   }
 
   private regionRulesRuntime = new RegionDataRulesRuntime()
@@ -319,6 +329,9 @@ export class MapSVGMap {
   inBackend: boolean
   highlightedRegions: Array<Region> = []
   editRegions: { on: boolean } = { on: false }
+  private recordEditor?: { role: BindingRole; select: (id: string | number) => void; selectedId?: string }
+  private recordTooltip?: { target: Region | Marker; tooltip: Tooltip }
+  private recordPosition?: ReturnType<typeof createRecordPosition>
   editMarkers: { on: boolean } = { on: false }
   clickAddsMarker: boolean
   editData: { on: boolean } = { on: false }
@@ -2554,10 +2567,7 @@ export class MapSVGMap {
 
     if (this.controllers.popover && this.options.colors.popover !== undefined)
       this.controllers.popover.setStyles({ backgroundColor: this.options.colors.popover })
-    for (const tooltip of Object.values(this.controllers.tooltips || {})) {
-      if (tooltip && this.options.colors.tooltip !== undefined)
-        tooltip.setStyles({ backgroundColor: this.options.colors.tooltip })
-    }
+    this.refreshTooltipStyles()
 
     if ($(this.containers.filtersModal) && this.options.colors.modalFilters !== undefined) {
       $(this.containers.filtersModal).css({
@@ -2642,7 +2652,7 @@ export class MapSVGMap {
    *   maxWidth: "300"
    * })
    */
-  setTooltips(options: { on: boolean }): void {
+  setTooltips(options: TooltipSettings): void {
     if (options.on !== undefined) options.on = utils.numbers.parseBoolean(options.on)
 
     deepMerge(this.options, { tooltips: options })
@@ -2651,7 +2661,8 @@ export class MapSVGMap {
       this.options.tooltips.on = false
     }
 
-    this.controllers.tooltips = {}
+    this.controllers.tooltips ??= {}
+    this.refreshTooltipStyles()
   }
   /**
    * Sets popover options.
@@ -6069,6 +6080,8 @@ export class MapSVGMap {
    * @returns {MapSVGMap}
    */
   destroy(): void {
+    this.hideRecordTooltip()
+    this.recordPosition?.destroy()
     this.collapseMarkerSpread()
     this.galleryController?.destroy()
     this.eventWindow.clearTimeout(this.typographyResizeTimer)
@@ -7215,6 +7228,7 @@ export class MapSVGMap {
       // Google projection itself reads layout. Resolve every point before the first DOM write.
       const entities = [...this.markers, ...this.markersClusters, ...(this.userLocationMarker ? [this.userLocationMarker] : [])]
         .filter(entity => !module?.ownsPosition?.call(this, entity))
+      if (this.recordPosition?.marker) entities.push(this.recordPosition.marker)
       for (const entity of entities) this.converter?.convertSVGToPixel(entity.svgPoint)
       for (const entity of entities) entity.adjustScreenPosition()
     }
@@ -7230,6 +7244,7 @@ export class MapSVGMap {
    */
   markersMoveScreenPositionBy(deltaX: number, deltaY: number): void {
     this.collapseMarkerSpread()
+    this.recordPosition?.marker?.moveSrceenPositionBy(deltaX, deltaY)
     this.markers.forEach((marker) => {
       marker.moveSrceenPositionBy(deltaX, deltaY)
     })
@@ -7379,6 +7394,7 @@ export class MapSVGMap {
 
     if (!this.isScrolling) {
       this.isScrolling = true
+      this.hideRecordTooltip()
       // $(this.containers.map).css('pointer-events','none');
       $(this.containers.map).addClass("scrolling")
     }
@@ -7445,7 +7461,7 @@ export class MapSVGMap {
     // call regionClickHandler if mouse did not move more than 5 pixels
     if (noClick !== true && Math.abs(this.scroll.dx) < 5 && Math.abs(this.scroll.dy) < 5) {
       // Usage in your click handler:
-      if (this.isLinkClicked(e)) {
+      if (!this.recordEditor && this.isLinkClicked(e)) {
         this.handleLinkClick(e)
         return // Exit the handler after processing the link
       }
@@ -7961,11 +7977,18 @@ export class MapSVGMap {
   // END
 
   markerClusterClickHandler(e: JQuery.TriggeredEvent, markerCluster: MarkerCluster): void {
+    if (this.recordPosition?.active) return
     return this.clusteringModule()?.markerClusterClickHandler.call(this, this.clusteringServices(), e, markerCluster)
   }
   regionClickHandler(e: JQuery.TriggeredEvent, region: Region): void {
     this.objectClickedBeforeScroll = null
+    if (this.recordPosition?.active) return
     if (this.eventsPreventList["click"]) return
+
+    if (this.recordEditor) {
+      if (this.recordEditor.role === "regions" && region) this.recordEditor.select(region.id)
+      return
+    }
 
     if (this.editRegions.on) {
       this.regionEditHandler.call(region)
@@ -8126,8 +8149,15 @@ export class MapSVGMap {
   markerClickHandler(e: JQuery.TriggeredEvent, marker: Marker): void {
     if (!marker) return
     this.objectClickedBeforeScroll = null
+    if (this.recordPosition?.active) return
     if (this.eventsPreventList["click"]) return
+    if (this.recordEditor?.role === "regions") return
     if (e && !this.editMarkers?.on && this.spreadOverlappingMarkers(marker)) return
+    if (this.recordEditor) {
+      const id = marker.object?.["id"]
+      if ((typeof id === "string" && id !== "") || typeof id === "number") this.recordEditor.select(id)
+      return
+    }
 
     const actions = this.options.actions
 
@@ -8367,6 +8397,131 @@ export class MapSVGMap {
       : this.options.defaultMarkerImage
         ? this.options.defaultMarkerImage
         : mapsvgCore.routes.root + "markers/_pin_default.png"
+  }
+
+  editRecordPosition(onPick: (point: RecordPoint) => void) {
+    if (!this.inBackend) return
+    this.hideRecordTooltip()
+    this.recordPosition?.destroy()
+    const editor = createRecordPosition(this, onPick)
+    this.recordPosition = editor
+    return {
+      sync: editor.sync,
+      destroy: () => {
+        if (this.recordPosition === editor) this.recordPosition = undefined
+        editor.destroy()
+      },
+    }
+  }
+
+  /** Remove only the deleted Object and its preview references. */
+  applyRecordDelete(id: string) {
+    if (!this.inBackend || !this.objectsRepository.removeLoadedSourceRow(id)) return
+    const marker = this.getMarker("marker_" + id)
+    if (marker) this.markerDelete(marker)
+    this.regions.forEach(region => region.objects.delete(id))
+    if (hasRuntimeFeature("clustering") && this.options.clustering.on) this.startClusterizer()
+    this.refreshRecordViews()
+  }
+
+  /** Only a new Object verified against this Page Query may extend the loaded rows. */
+  applyRecordUpdate(role: BindingRole, row: Record<string, unknown>, created = false) {
+    if (!this.inBackend || row.id == null) return
+    const id = String(row.id)
+    const repo = role === "regions" ? this.regionsRepository : this.objectsRepository
+    const model = created && role === "objects" ? repo.insertLoadedSourceRow(row) : repo.applyLoadedSourceRow(row)
+    if (!model) return
+    if (role === "regions") {
+      const region = this.getRegion(id)
+      if (region) {
+        region.setData(model)
+        const status = model.get("status")
+        if (status != null) region.setStatus(status)
+        if (!this.options.regionDataRules) this.reloadRegionStyles(region)
+      }
+    } else {
+      const linked = new Set(model.getRegionsForTable(this.regionsRepository.schema?.name).map(item => item.id))
+      this.regions.forEach(region => {
+        if (region.objects.get(id) && !linked.has(region.id)) region.objects.delete(id)
+      })
+      this.linkObjectToRegions(model)
+      const location: Location = model.get("location")
+      const marker = this.getMarker("marker_" + id)
+      if (!location?.svgPoint && !location?.geoPoint) {
+        if (marker) this.markerDelete(marker)
+      } else {
+        if (!marker) this.addLocation(model)
+        location.marker?.setAltAttr()
+        if (this.recordEditor?.role === role && this.recordEditor.selectedId === id) {
+          location.marker?.element.classList.add("mapsvg-record-selected")
+        }
+        if (this.options.labelsMarkers.on) location.marker?.setLabel(this.templates.labelMarker(model.getData()))
+      }
+      if (hasRuntimeFeature("clustering") && this.options.clustering.on) this.startClusterizer()
+    }
+    this.refreshRecordViews()
+  }
+
+  private refreshRecordViews() {
+    if (this.options.regionDataRules) this.reloadAllRegionStyles()
+    if (this.options.choropleth?.on) this.setChoropleth()
+    if (this.options.labelsRegions.on) this.setLabelsRegions()
+    if (this.controllers.directory) this.loadDirectory()
+    this.refreshRegionDetails()
+  }
+
+  /** Existing markers use normal click detection. Only empty map clicks can start a record. */
+  editRecords(role: BindingRole, select: (id: string | number) => void, selectedId?: string,
+    create?: (point: RecordPoint) => void): () => void {
+    if (!this.inBackend) return () => {}
+    const editor = { role, select, selectedId }
+    this.recordEditor = editor
+    const root = this.containers.map
+    root.dataset.recordEditor = role
+    const placement = role === "objects" && create
+      ? bindRecordPointer(this, create, () => this.recordEditor === editor && !this.recordPosition?.active && !this.eventsPreventList.click)
+      : undefined
+    root.toggleAttribute("data-record-create", !!placement)
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Element
+      if (target.closest("svg a")) event.preventDefault()
+      // Space-to-pan has no mouseup handler for ordinary object clicks.
+      if (!this.options.scroll.spacebar || this.isScrolling) return
+      const region = target.closest(".mapsvg-region")
+      const marker = target.closest(".mapsvg-marker")
+      if (region) this.regionClickHandler($.Event("click"), this.getRegion(region.id))
+      if (marker) this.markerClickHandler($.Event("click"), this.getMarkerFromElement(marker))
+    }
+    root.addEventListener("click", onClick, true)
+    let selectedRegion: Region | undefined
+    const highlight = () => {
+      root.querySelectorAll(".mapsvg-record-selected").forEach(node => node.classList.remove("mapsvg-record-selected"))
+      if (selectedId == null) return
+      if (role === "regions") {
+        selectedRegion = this.getRegion(selectedId)
+        selectedRegion?.setEditorSelected(true)
+      } else {
+        const marker = this.markers.find(item => item.object && String(item.object["id"]) === selectedId)
+        marker?.element.classList.add("mapsvg-record-selected")
+        marker?.forEachRepresentation(node => node.classList.add("mapsvg-record-selected"))
+      }
+    }
+    highlight()
+    this.events.on("afterLoadObjects", highlight)
+    this.events.on("afterLoadRegions", highlight)
+    return () => {
+      this.events.off("afterLoadObjects", highlight)
+      this.events.off("afterLoadRegions", highlight)
+      root.removeEventListener("click", onClick, true)
+      placement?.destroy()
+      if (this.recordEditor !== editor) return
+      root.removeAttribute("data-record-create")
+      this.hideRecordTooltip()
+      selectedRegion?.setEditorSelected(false)
+      this.recordEditor = undefined
+      delete root.dataset.recordEditor
+      root.querySelectorAll(".mapsvg-record-selected").forEach(node => node.classList.remove("mapsvg-record-selected"))
+    }
   }
 
   /**
@@ -8653,7 +8808,16 @@ export class MapSVGMap {
    * @private
    */
   mouseOverHandler(e: JQuery.TriggeredEvent, object: Marker | Region | MarkerCluster): void {
-    if (this.eventsPreventList["mouseover"]) {
+    // A transient position pin has no backing Marker in the repository.
+    if (!object || this.eventsPreventList["mouseover"]) return
+    if (this.recordEditor) {
+      if (this.isScrolling || this.recordPosition?.active) return
+      if (this.recordEditor.role === "regions" && object.isRegion()) {
+        if (!object.selected) object.highlight()
+        this.showRecordTooltip(object, e)
+      } else if (this.recordEditor.role === "objects" && object.isMarker()) {
+        this.showRecordTooltip(object, e)
+      }
       return
     }
 
@@ -8716,6 +8880,63 @@ export class MapSVGMap {
     }
   }
 
+  private tooltipOptions() {
+    const { minWidth, maxWidth, position, textColor, fontSize } = this.options.tooltips
+    return {
+      map: this,
+      container: this.containers.map,
+      styles: {
+        backgroundColor: this.options.colors.tooltip ?? "",
+        color: textColor ?? "",
+        fontSize: typeof fontSize === "number" && Number.isFinite(fontSize) && fontSize > 0 ? fontSize + "px" : "",
+        minWidth: minWidth ? minWidth + "px" : "auto",
+        maxWidth: maxWidth ? maxWidth + "px" : "auto",
+      },
+      positionToCursor: position,
+    }
+  }
+
+  private refreshTooltipStyles() {
+    const tooltips = Object.values(this.controllers.tooltips ?? {})
+    if (this.recordTooltip) tooltips.push(this.recordTooltip.tooltip)
+    if (!tooltips.length) return
+    const { styles } = this.tooltipOptions()
+    for (const tooltip of tooltips) tooltip?.setStyles(styles)
+  }
+
+  // Use the map's Tooltip controller with a fixed editor template. Hover
+  // only reads the live record, even if the visitor tooltip is disabled.
+  private showRecordTooltip(target: Region | Marker, event: JQuery.TriggeredEvent) {
+    if (this.recordTooltip?.target === target) return
+    this.hideRecordTooltip()
+    const id = target.isRegion() ? target.id : target.object?.["id"]
+    if (id == null || id === "") return
+    const title = target.isRegion()
+      ? (target.data ? target.data.get("title") : target.title)
+      : target.object["title"]
+    const address = target.isMarker() ? target.location.address : undefined
+    const formatted = [address?.formatted, address?.address_formatted, address?.formatted_address]
+      .find(value => typeof value === "string" && value.trim())
+    const tooltip = new Tooltip({
+      ...this.tooltipOptions(),
+      classList: ["mapsvg-record-tooltip"],
+      state: { id, title: typeof title === "string" ? title.trim() : "", address: formatted?.trim() },
+      template:
+        '{{#if this.title}}<div class="mapsvg-record-title">{{this.title}}</div>{{/if}}' +
+        '{{#if this.address}}<div>{{this.address}}</div>{{/if}}' +
+        '<div class="mapsvg-record-id">{{this.id}}</div>',
+      // A pointer can stop on the first mouseover, before the async redraw.
+      events: { afterRedraw: () => tooltip.move(event) },
+    })
+    this.recordTooltip = { target, tooltip }
+    tooltip.init()
+  }
+
+  private hideRecordTooltip() {
+    this.recordTooltip?.tooltip.destroy()
+    this.recordTooltip = undefined
+  }
+
   public showTooltip(object: Marker | Region | MarkerCluster, templateName?: string): void {
     let name, _object
     if (object.isRegion()) {
@@ -8738,18 +8959,11 @@ export class MapSVGMap {
         ? this.getCompiledTemplate(templateName)
         : this.getCompiledTemplate(camelName)
       const tooltip = new Tooltip({
-        map: this,
+        ...this.tooltipOptions(),
         parent: this,
         middleware: this.middlewares.middlewares.filter((m) => m.name === MiddlewareType.RENDER),
         state: _object.getData(),
         template,
-        container: this.containers.map,
-        styles: {
-          backgroundColor: this.options.colors.tooltip,
-          minWidth: this.options.tooltips.minWidth ? this.options.tooltips.minWidth + "px" : "auto",
-          maxWidth: this.options.tooltips.maxWidth ? this.options.tooltips.maxWidth + "px" : "auto",
-        },
-        positionToCursor: this.options.tooltips.position,
       })
       object.tooltip = tooltip
       tooltip.init()
@@ -8764,7 +8978,10 @@ export class MapSVGMap {
    * @private
    */
   mouseOutHandler(e: JQuery.TriggeredEvent, object: Marker | Region | MarkerCluster): void {
-    if (this.eventsPreventList["mouseout"]) {
+    if (this.recordTooltip?.target === object) this.hideRecordTooltip()
+    if (!object || this.eventsPreventList["mouseout"]) return
+    if (this.recordEditor) {
+      if (object.isRegion() && object.hovered) object.unhighlight()
       return
     }
 
@@ -8843,7 +9060,7 @@ export class MapSVGMap {
 
   objectsLoadedToMapHandler(): void {
     if (this.options.markerDataRules) this.reloadMarkerImages()
-    this.mayBeFitMarkers()
+    if (!this.recordEditor) this.mayBeFitMarkers()
 
     this.loadDirectory()
     if (this.options.labelsMarkers.on) {

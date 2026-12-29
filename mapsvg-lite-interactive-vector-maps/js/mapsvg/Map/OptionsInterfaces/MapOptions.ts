@@ -1,4 +1,4 @@
-import type { MapSettingsBase } from "./MapOptionsContract"
+import type { MapSettingsBase, TooltipSettings } from "./MapOptionsContract"
 import type { TypographyOptions } from "../../Core/typography"
 import type { RegionDataRules } from "../../Region/dataRules"
 import type { MarkerDataRules } from "../../Marker/dataRules"
@@ -348,7 +348,7 @@ export interface ScrollOptions {
   spacebar: boolean
 }
 
-export interface TooltipsOptions {
+export interface TooltipsOptions extends TooltipSettings {
   on: boolean
   position: string
   template: string

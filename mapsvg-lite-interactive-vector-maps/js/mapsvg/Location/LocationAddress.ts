@@ -3,6 +3,8 @@
  */
 export class LocationAddress {
   route?: string
+  formatted?: string
+  formatted_address?: string
   address_formatted?: string
   administrative_area_level_1?: string
   administrative_area_level_1_short?: string

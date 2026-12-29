@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 9.0.27
+Stable tag: 9.1.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,16 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.1.0 =
+* New (All plans, Lite core) - MapSVG opens on Projects. Find recent maps by title and preview, copy a shortcode, or create a map manually or with AI.
+* New (All plans, Lite core) - Edit Regions and Objects directly on the map or in the active Page’s data tables. Place a marker from an address and edit, duplicate or delete saved Objects.
+* Improved (All plans, Lite core) - Set the tooltip background, text color and font size. The editor preview uses the same styles as the published map.
+* Improved (Paid add-ons and Demo) - Manage Directory pagination alongside Map pagination. Each component has its own visibility switch and shares labels for the same data source.
+* Fix (All plans, Lite core) - Linked posts can display public WordPress, ACF and Meta Box fields again. MapSVG uses guest REST access, keeps protected fields hidden and supports PHP filters for individual exceptions.
+* Fix (All plans, Lite core) - Database tables show image thumbnails and readable status labels again. You can edit status directly in the table.
+* Fix (All plans, Lite core) - Saved templates keep existing map-specific partial names, so Directory items and categories render correctly.
+* MapSVG Lite, all eight paid add-ons and the playground Demo share version 9.1.0.
 
 = 9.0.27 =
 * Security (All plans, Lite core) - Maps now hide custom fields from linked WordPress posts by default. Sites that display these fields in templates can explicitly allow selected public fields.

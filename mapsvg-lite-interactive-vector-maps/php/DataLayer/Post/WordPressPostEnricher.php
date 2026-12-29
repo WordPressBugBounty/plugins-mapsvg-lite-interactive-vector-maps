@@ -145,43 +145,10 @@ final class WordPressPostEnricher implements PostEnricher
         }
 
         self::requireFunction('apply_filters');
-        $meta = self::publicMeta($id, $post->post_type);
-        $post->meta = $meta;
+        $fields = LinkedPostFields::load($id, $post->post_type);
+        LinkedPostFields::apply($post, self::copyValue($fields));
         $formatted = apply_filters('mapsvg_format_post_data', $post);
-
-        // Formatters may return an array or a fresh WP_Post. Keep the public
-        // field policy intact before either shape enters the request cache.
-        if (is_array($formatted)) {
-            unset($formatted['post_password'], $formatted['acf'], $formatted['metabox']);
-            $formatted['meta'] = $meta;
-        } elseif (is_object($formatted)) {
-            unset($formatted->post_password, $formatted->acf, $formatted->metabox);
-            $formatted->meta = $meta;
-        }
-        return $formatted;
-    }
-
-    /** @return array<string,array<int,scalar>> */
-    private static function publicMeta(int $id, string $postType): array
-    {
-        // Only site code can opt in exact keys. ACF and Meta Box can also
-        // contain private data, so never enumerate their fields automatically.
-        $keys = apply_filters('mapsvg_public_post_meta_keys', array(), $postType, $id);
-        if (!is_array($keys) || !function_exists('is_protected_meta')) {
-            return array();
-        }
-        $meta = array();
-        foreach ($keys as $key) {
-            // WordPress treats both '' and '0' as a request for ALL keys.
-            if (!is_string($key) || empty($key) || $key[0] === '_' || is_protected_meta($key, 'post')) {
-                continue;
-            }
-            $values = get_post_meta($id, $key, false);
-            if (is_array($values) && $values !== array() && array_filter($values, 'is_scalar') === $values) {
-                $meta[$key] = array_values($values);
-            }
-        }
-        return $meta;
+        return LinkedPostFields::apply($formatted, $fields);
     }
 
     /** @param mixed $value */

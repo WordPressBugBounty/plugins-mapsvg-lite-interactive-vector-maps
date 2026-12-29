@@ -251,7 +251,7 @@ class Admin
             'dataLayerV2Enabled' => \MapSVG\DataLayer\DataLayerFactory::isV2Enabled(),
             'globalQueriesEnabled' => \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled(),
             'databaseImportEnabled' => \MapSVG\Core\CollectionImportFeature::isEnabled(),
-            'maps' => self::getReactAdminMapsBootstrap(),
+            'maps' => (new AppDraftStore())->projects(),
             'deferredCatalogs' => true,
             'svgFiles' => array(),
             'svgRegistryEnabled' => (new SvgAssetRegistry())->available(),
@@ -359,37 +359,6 @@ class Admin
         // These vendor registrations predate explicit dependency declarations.
         foreach (array('jquery', 'bloodhound', 'typeahead', 'mapsvg') as $handle) $visit($handle);
         return $assets;
-    }
-
-    /**
-     * Lightweight maps list for the React sidebar (id + title only).
-     *
-     * @return array<int, array{id: int, title: string}>
-     */
-    private static function getReactAdminMapsBootstrap(): array
-    {
-        $mapsRepo = RepositoryFactory::get("map");
-        $query = new Query(array(
-            'perpage' => 100,
-            'page' => 1,
-            'filters' => array('status' => 1),
-            'fields' => array('id', 'title'),
-        ));
-        $mapsData = $mapsRepo->find($query);
-        $items = isset($mapsData['items']) && is_array($mapsData['items'])
-            ? $mapsData['items']
-            : array();
-
-        $out = array();
-        foreach ($items as $map) {
-            $out[] = array(
-                'id' => (int) $map->id,
-                'title' => isset($map->title) && $map->title !== ''
-                    ? (string) $map->title
-                    : ('Map #' . (int) $map->id),
-            );
-        }
-        return $out;
     }
 
     /**

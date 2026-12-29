@@ -24,6 +24,48 @@ final class AppDraftStore
         $this->liveVersions = $prefix . 'map_live_versions';
     }
 
+    /** Read-only navigation projection. Never initialize history or load full snapshots for the list. */
+    public function projects(?int $mapId = null): array
+    {
+        $filter = $mapId === null ? '' : $this->db->prepare(' AND m.id=%d', $mapId);
+        // The latest saved draft owns the working title. A published thumbnail
+        // always follows the live pointer, regardless of subsequent draft edits.
+        // On older database servers the production title remains the navigation fallback.
+        $version = $this->db->db_version();
+        $draftTitle = version_compare($version, '5.7.8', '>=') &&
+            (version_compare($version, '10.0', '<') || version_compare($version, '10.2.3', '>='))
+            ? "CASE WHEN JSON_VALID(d.snapshot) THEN JSON_UNQUOTE(JSON_EXTRACT(d.snapshot,'$.options.title')) END"
+            : 'NULL';
+        $rows = $this->db->get_results("SELECT m.id,m.title,m.statusChangedAt,
+            live.version_id,live.updated_at AS published_at,d.updated_at,d.id AS draft_id,d.revision,
+            {$draftTitle} AS draft_title
+            FROM `{$this->maps}` m
+            LEFT JOIN `{$this->liveVersions}` live ON live.map_id=m.id
+            LEFT JOIN `{$this->drafts}` d ON d.id=(
+                SELECT recent.id FROM `{$this->drafts}` recent
+                WHERE recent.map_id=m.id AND recent.deleted_at IS NULL
+                ORDER BY recent.updated_at DESC, recent.id DESC LIMIT 1)
+            WHERE m.status=1{$filter} ORDER BY m.id DESC", ARRAY_A);
+        $projects = [];
+        foreach ($rows as $row) {
+            $id = (int) $row['id'];
+            if (!AppDraftController::canEdit($id)) continue;
+            $updated = max($row['updated_at'], $row['published_at']) ?: $row['statusChangedAt'];
+            $draft = $row['version_id'] !== null && (int) $row['version_id'] === 0;
+            $title = trim((string) $row['draft_title']);
+            if ($title === '') $title = trim((string) $row['title']);
+            $projects[] = [
+                'id' => $id,
+                'title' => $title !== '' ? $title : "Map #{$id}",
+                'updatedAt' => $updated && (int) $updated > 0 ? str_replace(' ', 'T', $updated) . 'Z' : null,
+                'previewKey' => $draft
+                    ? 'draft:' . (int) $row['draft_id'] . ':' . (int) $row['revision']
+                    : 'live:' . ($row['version_id'] ?? 'legacy'),
+            ];
+        }
+        return $projects;
+    }
+
     private function sql(string $sql)
     {
         $result = $this->db->query($sql);

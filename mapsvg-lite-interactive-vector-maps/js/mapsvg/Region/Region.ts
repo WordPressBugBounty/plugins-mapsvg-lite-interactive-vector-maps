@@ -36,6 +36,7 @@ export class Region extends MapObject {
   id_no_spaces: string
   disabled: boolean
   selected: boolean
+  private editorSelected = false
   hovered: boolean
   status: number | string
   initialState: string
@@ -301,7 +302,7 @@ export class Region extends MapObject {
    */
   public setStyleByType(styleName?: "default" | "hover" | "selected"): void {
     if (!styleName) {
-      styleName = this.selected ? "selected" : this.hovered ? "hover" : "default"
+      styleName = this.selected || this.editorSelected ? "selected" : this.hovered ? "hover" : "default"
     }
     if (this.styleByState[this.status]) {
       this.setStyle(this.styleByState[this.status][styleName])
@@ -496,6 +497,14 @@ export class Region extends MapObject {
     $(this.element).removeClass("mapsvg-region-hover")
     this.events.trigger(MapObjectEvent.UPDATE, { region: this, data: { hovered: false } })
   }
+  // Share the authored selection style and CSS without changing visitor
+  // selection, triggering actions or writing selection to the App draft.
+  setEditorSelected(on: boolean) {
+    this.editorSelected = on
+    this.element.classList.toggle("mapsvg-region-active", on || !!this.selected)
+    this.setStyleByType()
+  }
+
   /**
    * Select the Region.
    */
@@ -511,7 +520,7 @@ export class Region extends MapObject {
   deselect() {
     this.selected = false
     this.setStyleByType()
-    $(this.element).removeClass("mapsvg-region-active")
+    if (!this.editorSelected) $(this.element).removeClass("mapsvg-region-active")
     this.events.trigger(MapObjectEvent.UPDATE, { region: this, data: { selected: false } })
   }
 

@@ -96,14 +96,16 @@ export class Tooltip extends Controller {
    * Sets event handlers for the popover
    */
   setEventHandlers(): void {
+    // Controller schedules this after rendering. A fast leave can already
+    // have destroyed this tooltip before that callback runs.
+    if (this.destroyed) return
     const event = "mousemove.tooltip.mapsvg-" + this.uid
-    $("body").off(event)
-    $("body").on(event, (e) => this.move(e))
+    $(this.map.eventDocument.body).off(event).on(event, (e) => this.move(e))
   }
 
   destroy() {
     super.destroy()
-    $("body").off("mousemove.tooltip.mapsvg-" + this.uid)
+    $(this.map.eventDocument.body).off("mousemove.tooltip.mapsvg-" + this.uid)
   }
 
   move(e: JQuery.Event) {

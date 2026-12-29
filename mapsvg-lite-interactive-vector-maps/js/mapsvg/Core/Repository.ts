@@ -1,6 +1,6 @@
 import { hasRuntimeFeature, schemaUsesPostData } from "./productFeatures"
 import { Query } from "../Infrastructure/Server/Query"
-import { hasBindingFilters, readPageBinding, initialBindingPageId, type BindingRole } from "../Map/pageBindings"
+import { bindingDataKey, hasBindingFilters, readPageBinding, initialBindingPageId, type BindingRole } from "../Map/pageBindings"
 import { withDraftPreview } from "../Map/draftPreviewTransport"
 import {
   ApiEndpoint,
@@ -48,6 +48,7 @@ export type FindOptions = {
 
 export type MapsvgRequest = {
   sourceRead?: boolean
+  membership?: "table" | "preview"
   bindingRead?: boolean
   schemaOnly?: boolean
   repository: RepositoryInterface<Model>
@@ -381,8 +382,8 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
   }
 
   /** Fetch an adapted page without replacing this repository's live query or rows. */
-  async readSourcePage(query: Record<string, any>): Promise<Record<string, any>> {
-    const request = { ...this.getRequest("index", null, query), sourceRead: true }
+  async readSourcePage(query: Record<string, any>, membership?: "table" | "preview"): Promise<Record<string, any>> {
+    const request = { ...this.getRequest("index", null, query), sourceRead: true, membership }
     const { rpcRequest } = this.readTransport(request, request.data)
     const data = await rpcRequest
     return this.getResponse(data, request).data as Record<string, any>
@@ -390,6 +391,62 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
 
   private bindingSchemaRevision?: string
   private initialLoadDeferred = false
+  // Only the admin preview needs original Query values. Keep them off Models
+  // (and their serialized data), scoped to the currently loaded binding.
+  private editorPage?: {
+    binding: string
+    schema: Schema
+    rows: WeakMap<Model, Record<string, unknown>>
+  }
+
+  getLoadedSourceRow(id: string): Record<string, unknown> | undefined {
+    const page = this.editorPage
+    if (!this.map?.inBackend || !page || page.schema !== this.schema || page.binding !== this.bindingIdentity()) return
+    const model = this.getLoadedObject(id)
+    return model && page.rows.get(model)
+  }
+
+  /** The editor already checked this new ID against the active Page Query. */
+  insertLoadedSourceRow(row: Record<string, unknown>): Model | undefined {
+    if (!this.map?.inBackend || !this.loaded || !this.schema?.getField("id") || row.id == null) return
+    if (this.initialLoadDeferred) return
+    const binding = this.bindingIdentity()
+    const page = this.editorPage
+    if (page && (page.binding !== binding || page.schema !== this.schema)) return
+    if (this.getLoadedObject(String(row.id))) return
+    const projected = Object.fromEntries(Object.entries(row).filter(([name]) => this.schema.getField(name)))
+    const model = new Model(projected, this.schema)
+    this.objects.push(model as T)
+    this.editorPage ??= { binding, schema: this.schema, rows: new WeakMap() }
+    this.editorPage.rows.set(model, projected)
+    return model
+  }
+
+  removeLoadedSourceRow(id: string): boolean {
+    if (!this.map?.inBackend || !this.getLoadedSourceRow(id)) return false
+    this.editorPage.rows.delete(this.getLoadedObject(id))
+    this.objects.delete(id)
+    return true
+  }
+
+  /** Merge a single Collection read into the existing preview projection. */
+  applyLoadedSourceRow(row: Record<string, unknown>): Model | undefined {
+    const id = String(row.id)
+    const previous = this.getLoadedSourceRow(id)
+    if (!previous) return
+    const model = this.getLoadedObject(id)
+    const projected = Object.fromEntries(Object.entries(row).filter(([name]) => this.schema.getField(name)))
+    // An empty relation or image may disappear from a complete response.
+    const values = { ...projected }
+    for (const name of Object.keys(previous)) {
+      if (!Object.hasOwn(projected, name) && this.schema.getField(name)) values[name] = null
+    }
+    // Preserve Model and Location references held by the map and its markers.
+    model.update(values)
+    model.clearDirtyFields()
+    this.editorPage.rows.set(model, projected)
+    return model
+  }
 
   private usesPageBindingTransport(): boolean {
     const role = this.map?.objectsRepository === this ? "objects" : this.map?.regionsRepository === this ? "regions" : null
@@ -412,11 +469,13 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
     const page = Math.max(1, Number(query.page) || 1)
     const params: Record<string, unknown> = {
       mapId: Number(this.map.id), pageId, role, page,
-      withSchema: request.sourceRead === true || query.withSchema === true || !this.bindingSchemaRevision,
+      // A membership check only compares the ID and can reuse the live projection.
+      withSchema: (request.sourceRead === true && !request.membership) || query.withSchema === true || !this.bindingSchemaRevision,
       ...(request.schemaOnly ? { schemaOnly: true } : {}),
       ...(this.bindingSchemaRevision ? { schemaRevision: this.bindingSchemaRevision } : {}),
       ...(optionsField ? { field: optionsField } : {}),
       runtime: { filters, search: query.search || "", searchField: query.searchField || "", searchFallback: Boolean(query.searchFallback) },
+      ...(request.sourceRead && request.membership !== "preview" && this.map.inBackend && query.search ? { editorTableSearch: true } : {}),
       ...(this.map.inBackend ? { editorBinding: binding } : {}),
       ...(!this.map.inBackend && this.map.extras.publishedVersionId !== undefined ? { versionId: this.map.extras.publishedVersionId } : {}),
     }
@@ -478,6 +537,7 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
   private readRevision = 0
   invalidateReads(resetSchema = false): void {
     this.readRevision++
+    this.editorPage = undefined
     if (resetSchema) {
       this.bindingSchemaRevision = undefined
       if (this.usesPageBindingTransport()) this.schema.setFields([])
@@ -487,11 +547,12 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
     const map = this.map
     if (!map?.globalQueriesEnabled) return "legacy"
     const role = map.objectsRepository === this ? "objects" : "regions"
-    return JSON.stringify([map.activePageId, readPageBinding(map.options, role, map.activePageId)])
+    return bindingDataKey(map.activePageId, readPageBinding(map.options, role, map.activePageId))
   }
 
   find(query?: Query | { [key: string]: any }, options?: FindOptions): JQueryDeferred<any> {
     this.hasStartedRead = true
+    this.editorPage = undefined
     const defer = jQuery.Deferred()
     defer.promise()
     const revision = ++this.readRevision
@@ -611,6 +672,7 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
         }
 
         const response = this.getResponse(_data, request)
+        if (this.editorPage) this.editorPage.rows.delete(this.getLoadedObject(objectUpdatedFields.id))
         defer.resolve(object)
         this.events.trigger(RepositoryEvent.AFTER_UPDATE, {
           object,
@@ -709,7 +771,21 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
         if ("objectNamePlural" in testItem) {
           dataRaw.items = items.map((obj) => new Schema(obj))
         } else {
-          dataRaw.items = items.map((obj) => new Model(obj, rowSchema))
+          // A reload can omit the unchanged schema. Preserve the raw rows
+          // before display conversion (dates, marker images, etc.) either way.
+          let rows: WeakMap<Model, Record<string, unknown>> | undefined
+          if (ctx?.request?.bindingRead && this.map?.inBackend) {
+            if (ctx.request.sourceRead) dataRaw.sourceRows = items
+            else {
+              rows = new WeakMap()
+              this.editorPage = { binding: this.bindingIdentity(), schema: rowSchema, rows }
+            }
+          }
+          dataRaw.items = items.map((obj) => {
+            const model = new Model(obj, rowSchema)
+            rows?.set(model, obj)
+            return model
+          })
         }
       }
     } else {

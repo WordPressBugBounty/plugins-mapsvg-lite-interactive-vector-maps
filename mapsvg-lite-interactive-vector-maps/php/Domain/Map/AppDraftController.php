@@ -21,6 +21,7 @@ final class AppDraftController
     {
         $base = '/apps/(?P<mapId>\d+)';
         foreach ([
+            '/project' => [['GET', 'project']],
             '/versions/(?P<versionId>\d+)' => [['GET', 'version']],
             '/versions/(?P<versionId>\d+)/rename' => [['POST', 'renameVersion']],
             '/versions/(?P<versionId>\d+)/unpublish' => [['POST', 'unpublish']],
@@ -68,8 +69,14 @@ final class AppDraftController
             $store = new AppDraftStore();
             $author = get_current_user_id();
             switch ($action) {
+                case 'project': $result = ['project' => $store->projects($mapId)[0] ?? null]; break;
                 case 'index': $result = $store->index($mapId, $author); break;
-                case 'get': $result = ['draft' => $store->get($mapId, $draftId)]; break;
+                case 'get':
+                    $result = [
+                        'draft' => $store->get($mapId, $draftId),
+                        'previewNonce' => wp_create_nonce(AppDraftPreview::nonceAction($mapId, $draftId)),
+                    ];
+                    break;
                 case 'create': $result = ['draft' => $store->create($mapId, $params, $author)]; break;
                 case 'save': $result = $store->save($mapId, $draftId, $revision, $params['snapshot'] ?? [], $author); break;
                 case 'rename': $result = $store->rename($mapId, $draftId, $revision, (string) ($params['title'] ?? '')); break;
@@ -128,6 +135,18 @@ final class AppDraftController
                     ], $url)];
                     break;
                 default: throw new \InvalidArgumentException('Unknown draft operation.', 400);
+            }
+            // Include updated list metadata in the existing acknowledgement, never another
+            // autosave request. Failure to refresh UI metadata cannot fail a committed write.
+            if (in_array($action, [
+                'create', 'save', 'saveSvg', 'svgSource', 'syncRegions', 'cleanupRegions',
+                'restore', 'publish', 'checkout', 'unpublish', 'deleteDraft', 'rename',
+            ], true)) {
+                try {
+                    $result['project'] = $store->projects($mapId)[0] ?? null;
+                } catch (\Throwable $ignored) {
+                    // The next navigation bootstrap will refresh it.
+                }
             }
             // Preview metadata stays outside the persisted authoring snapshot.
             if (isset($result['drafts'])) {

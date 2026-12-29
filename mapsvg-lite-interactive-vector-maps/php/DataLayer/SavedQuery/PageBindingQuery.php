@@ -37,13 +37,14 @@ final class PageBindingQuery implements BatchAwareQueryResolver
     }
     public function validateParams(\stdClass $params): \stdClass
     {
-        if (array_diff(array_keys(get_object_vars($params)), array('mapId', 'pageId', 'role', 'page', 'runtime', 'versionId', 'editorBinding', 'field', 'withSchema', 'schemaRevision', 'schemaOnly'))
+        if (array_diff(array_keys(get_object_vars($params)), array('mapId', 'pageId', 'role', 'page', 'runtime', 'versionId', 'editorBinding', 'editorTableSearch', 'field', 'withSchema', 'schemaRevision', 'schemaOnly'))
             || !is_int($params->mapId ?? null) || $params->mapId < 1
             || !is_string($params->pageId ?? null) || strlen($params->pageId) > 120
             || !in_array($params->role ?? null, array('objects', 'regions'), true)
             || (isset($params->page) && (!is_int($params->page) || $params->page < 1))
             || (isset($params->versionId) && (!is_int($params->versionId) || $params->versionId < 1))
             || (isset($params->editorBinding) && !$params->editorBinding instanceof \stdClass)
+            || (isset($params->editorTableSearch) && ($params->editorTableSearch !== true || !isset($params->editorBinding) || isset($params->field)))
             || (isset($params->runtime) && !$params->runtime instanceof \stdClass)
             || (isset($params->withSchema) && !is_bool($params->withSchema))
             || (isset($params->schemaOnly) && !is_bool($params->schemaOnly))
@@ -140,6 +141,23 @@ final class PageBindingQuery implements BatchAwareQueryResolver
             }
             $rowsDisabled = !isset($params->field) && (!empty($params->schemaOnly)
                 || ($binding['disableOn']['emptyFilters'] && !self::hasRuntimeFilters($runtime)));
+            // New Objects Collections can have no searchable fields. The editor
+            // table can still search visible text in the Query projection.
+            if (!empty($params->editorTableSearch) && ($runtime['search'] ?? '') !== ''
+                && !$schema->getSearchableFields(null, array('withPost' => true))) {
+                if (strlen($runtime['search']) > 1000) throw new QueryRejected('invalid_params');
+                $matches = array();
+                foreach (PageBindingSource::resultSchema($schema, $input)['fields'] as $field) {
+                    if (($field['visible'] ?? true) && in_array($field['type'], array('text', 'textarea'), true)) {
+                        $matches[] = array($field['name'] => array('contains' => $runtime['search']));
+                    }
+                }
+                if ($matches) {
+                    $search = array('OR' => $matches);
+                    $input['where'] = empty($input['where']) ? $search : array('AND' => array($input['where'], $search));
+                    unset($runtime['search']);
+                }
+            }
             $runtime['filterout'] = $binding['filterout'] ?? array();
             if ($params->role === 'regions' && in_array('orphaned', $schema->getFieldNames(), true)) $runtime['filterout']['orphaned'] = 1;
             if (isset($params->field)) {

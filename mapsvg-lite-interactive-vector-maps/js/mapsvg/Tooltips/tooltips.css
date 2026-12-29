@@ -24,6 +24,18 @@
   display: none;
 }
 
+.mapsvg-tooltip.mapsvg-record-tooltip {
+  max-width: min(22rem, 100%);
+  overflow-wrap: anywhere;
+}
+.mapsvg-record-tooltip .mapsvg-record-title {
+  font-weight: 600;
+}
+.mapsvg-record-tooltip .mapsvg-record-id:not(:first-child) {
+  opacity: 0.6;
+  font-size: 0.875em;
+}
+
 .mapsvg-tooltip .mapsvg-controller-view-content {
   padding: 4px 7px;
 }
