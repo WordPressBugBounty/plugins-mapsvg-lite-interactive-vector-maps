@@ -54,8 +54,11 @@ class MapsRepository extends Repository
 				// Don't save broken JSON
 				unset($data['options']);
 			} else {
-				if (!is_string($data['options'])) {
-					$data['options'] = wp_json_encode($data['options'], JSON_UNESCAPED_UNICODE);
+				$options = is_string($data['options']) ? json_decode($data['options']) : $data['options'];
+				if (is_array($options) || is_object($options)) {
+					$options = (array) $options;
+					$options['publicPostFields'] = \MapSVG\DataLayer\Post\PostFieldReferences::scan($options);
+					$data['options'] = wp_json_encode($options, JSON_UNESCAPED_UNICODE);
 				}
 			}
 		}

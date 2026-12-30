@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: ai maps, interactive map, map, google maps, store locator
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 9.1.0
+Stable tag: 9.1.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -104,6 +104,11 @@ Use the Support button in MapSVG to open your Dashboard, then use the chat butto
 You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
 
 == Changelog ==
+
+= 9.1.1 =
+* Fixed (all plans, Lite core): ACF and Meta Box fields used in map templates were empty after 9.0.27/9.1.0. Existing maps are updated automatically.
+* Lite now includes linked post fields referenced in templates and JavaScript. Looping over an entire ACF or Meta Box group exposes all its unprotected fields to visitors. Use individual field names to limit exposure.
+* MapSVG Lite, all eight paid add-ons and the playground Demo share version 9.1.1.
 
 = 9.1.0 =
 * New (All plans, Lite core) - MapSVG opens on Projects. Find recent maps by title and preview, copy a shortcode, or create a map manually or with AI.

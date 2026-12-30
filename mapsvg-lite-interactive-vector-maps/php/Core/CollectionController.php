@@ -17,12 +17,24 @@ class CollectionController extends Controller
     // Standard CRUD
     // ──────────────────────────────────────────────────────────────────────────
 
+    private static function readRepository(string $name)
+    {
+        $repo = RepositoryFactory::get($name);
+        if ($repo instanceof Repository && $repo->schema->getFieldByType('post')) {
+            $editor = current_user_can('edit_posts');
+            $repo->setPostEnricher(new \MapSVG\DataLayer\Post\WordPressPostEnricher(
+                $editor ? [] : PublicReadAccess::postFields($name), $editor
+            ));
+        }
+        return $repo;
+    }
+
     public static function index(\WP_REST_Request $request): \WP_REST_Response
     {
         if ($error = PublicReadAccess::collectionError($request['_collection_name'])) {
             return static::render(['error' => $error->get_error_message()], $error->get_error_data()['status']);
         }
-        $repo  = RepositoryFactory::get($request['_collection_name']);
+        $repo  = self::readRepository($request['_collection_name']);
         if ($repo && \MapSVG\Core\PostDataFeature::usesPosts($repo->schema) && !\MapSVG\Core\PostDataFeature::isEnabled()) {
             return static::render(['error' => 'WordPress data sources require a paid MapSVG add-on.'], 403);
         }
@@ -84,7 +96,7 @@ class CollectionController extends Controller
         if ($error = PublicReadAccess::collectionError($request['_collection_name'])) {
             return static::render(['error' => $error->get_error_message()], $error->get_error_data()['status']);
         }
-        $repo   = RepositoryFactory::get($request['_collection_name']);
+        $repo   = self::readRepository($request['_collection_name']);
         if (!$repo) return static::render(['error' => 'Collection not found.'], 404);
         if ($repo && \MapSVG\Core\PostDataFeature::usesPosts($repo->schema) && !\MapSVG\Core\PostDataFeature::isEnabled()) {
             return static::render(['error' => 'WordPress data sources require a paid MapSVG add-on.'], 403);

@@ -95,6 +95,8 @@ final class AppDraftStore
         $nativeOptions = json_decode($row['options']);
         $row['options'] = $nativeOptions instanceof \stdClass ? (array) $nativeOptions : null;
         if (!is_array($row['options'])) throw new \RuntimeException('Published App JSON is invalid.', 422);
+        // Derived live metadata is outside the authoring snapshot and version comparisons.
+        unset($row['options']['publicPostFields']);
         $row['id'] = $mapId;
         return $row;
     }
@@ -123,6 +125,7 @@ final class AppDraftStore
         if (!isset($record['options']) || !is_array($record['options'])) {
             throw new \InvalidArgumentException('A complete App snapshot is required.', 400);
         }
+        unset($record['options']['publicPostFields']);
         $record['id'] = $mapId;
         // Runtime record metadata is retained; title/source columns follow the authoring document.
         $record['title'] = (string) ($record['options']['title'] ?? $record['title'] ?? '');
@@ -242,6 +245,7 @@ final class AppDraftStore
     {
         $options = Map::sanitizeOptionsForWrite($snapshot['options']);
         if ($options != $snapshot['options']) throw new \InvalidArgumentException('App contains invalid output content.', 422);
+        $options['publicPostFields'] = \MapSVG\DataLayer\Post\PostFieldReferences::scan($options);
         $svgRevision = isset($snapshot['svgFileLastChanged']) ? ',svgFileLastChanged=' . max(0, (int) $snapshot['svgFileLastChanged']) : '';
         $this->sql($this->db->prepare("UPDATE `{$this->maps}` SET options=%s,title=%s,svgFilePath=%s{$svgRevision} WHERE id=%d", $this->json($options), $snapshot['title'], $snapshot['svgFilePath'], $mapId));
     }

@@ -26,15 +26,33 @@ final class LinkedPostFields
         return $post;
     }
 
-    public static function load(int $id, string $postType): array
+    public static function load(int $id, string $postType, array $references = [], bool $editor = false): array
     {
+        if ($editor && current_user_can('edit_posts')) {
+            $fields = ['meta' => []];
+            // A bulk meta read returns serialized storage. Read each value through WordPress.
+            foreach (array_keys((array) get_post_meta($id)) as $key) {
+                if (self::eligible($key)) $fields['meta'][$key] = get_post_meta($id, $key, false);
+            }
+            if (function_exists('get_fields')) {
+                $fields['acf'] = get_fields($id) ?: [];
+            }
+            if (function_exists('rwmb_get_object_fields') && function_exists('rwmb_get_value')) {
+                $fields['metabox'] = [];
+                foreach ((array) rwmb_get_object_fields($id) as $key => $_) {
+                    if (self::eligible($key)) $fields['metabox'][$key] = rwmb_get_value($key, [], $id);
+                }
+            }
+            return self::sanitize($fields);
+        }
+
         // Site protection filters and provider lookups may also check the viewer.
         $viewer = get_current_user_id();
         try {
             if ($viewer) {
                 wp_set_current_user(0);
             }
-            return self::guestFields($id, $postType);
+            return self::guestFields($id, $postType, $references);
         } finally {
             if (get_current_user_id() !== $viewer) {
                 wp_set_current_user($viewer);
@@ -42,7 +60,7 @@ final class LinkedPostFields
         }
     }
 
-    private static function guestFields(int $id, string $postType): array
+    private static function guestFields(int $id, string $postType, array $references): array
     {
         $acf = function_exists('get_field_object');
         $mb = function_exists('rwmb_get_object_fields') && function_exists('rwmb_get_value');
@@ -72,14 +90,18 @@ final class LinkedPostFields
             }
         }
         $fields = [];
-        $fields['meta'] = self::select($meta, 'mapsvg_public_post_meta_keys', $postType, $id,
+        $fields['meta'] = self::select($meta, 'mapsvg_public_post_meta_keys', $postType, $id, $references['meta'] ?? [],
             static function ($key) use ($id) {
                 $values = get_post_meta($id, $key, false);
                 return is_array($values) && $values ? array_values($values) : null;
             });
 
         if ($acf) {
-            $fields['acf'] = self::select((array) ($rest['acf'] ?? []), 'mapsvg_public_post_acf_fields', $postType, $id,
+            $values = (array) ($rest['acf'] ?? []);
+            if (!empty($references['acfAll']) && function_exists('get_fields')) {
+                $values += get_fields($id) ?: [];
+            }
+            $fields['acf'] = self::select($values, 'mapsvg_public_post_acf_fields', $postType, $id, $references['acf'] ?? [],
                 static function ($key) use ($id) {
                     $field = get_field_object($key, $id);
                     return ($field['name'] ?? null) === $key ? ($field['value'] ?? null) : null;
@@ -88,11 +110,20 @@ final class LinkedPostFields
         if ($mb) {
             $visible = array_filter($boxFields, static fn ($field) => empty($field['hide_from_rest']));
             $values = array_intersect_key((array) ($rest['meta_box'] ?? []), $visible);
-            $fields['metabox'] = self::select($values, 'mapsvg_public_post_metabox_fields', $postType, $id,
+            $names = !empty($references['metaboxAll']) ? array_keys($boxFields) : ($references['metabox'] ?? []);
+            $fields['metabox'] = self::select($values, 'mapsvg_public_post_metabox_fields', $postType, $id, $names,
                 static fn ($key) => isset($boxFields[$key]) ? rwmb_get_value($key, [], $id) : null);
         }
 
-        return array_map([self::class, 'fieldValue'], $fields);
+        return self::sanitize($fields);
+    }
+
+    private static function sanitize(array $fields): array
+    {
+        foreach ($fields as $group => $values) {
+            $fields[$group] = self::fieldValue(array_filter($values, [self::class, 'eligible'], ARRAY_FILTER_USE_KEY));
+        }
+        return $fields;
     }
 
     /** WordPress merges global registrations with post-type overrides. */
@@ -134,11 +165,11 @@ final class LinkedPostFields
         return $registered;
     }
 
-    /** Only a new, exact name returned by trusted site PHP opts into a local read. */
-    private static function select(array $values, string $filter, string $type, int $id, callable $extra): array
+    /** Site filters may add or remove fields after combining REST and map references. */
+    private static function select(array $values, string $filter, string $type, int $id, array $references, callable $extra): array
     {
-        $values = array_filter($values, [self::class, 'eligible'], ARRAY_FILTER_USE_KEY);
-        $keys = apply_filters($filter, array_keys($values), $type, $id);
+        $names = array_filter(array_merge(array_keys($values), $references), [self::class, 'eligible']);
+        $keys = apply_filters($filter, array_values(array_unique($names)), $type, $id);
         if (!is_array($keys)) {
             return [];
         }
@@ -162,7 +193,7 @@ final class LinkedPostFields
     private static function eligible($key): bool
     {
         // Empty keys, including "0", ask get_post_meta() for every key.
-        return is_string($key) && !empty($key) && $key[0] !== '_' && function_exists('is_protected_meta')
+        return is_string($key) && !empty($key) && $key !== 'post_password' && $key[0] !== '_' && function_exists('is_protected_meta')
             && !is_protected_meta($key, 'post');
     }
 

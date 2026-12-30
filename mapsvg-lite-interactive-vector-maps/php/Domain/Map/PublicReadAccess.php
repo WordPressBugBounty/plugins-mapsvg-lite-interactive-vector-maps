@@ -2,6 +2,8 @@
 
 namespace MapSVG;
 
+use MapSVG\DataLayer\Post\PostFieldReferences;
+
 /** Public raw Collection reads belong to published legacy/builtin bindings, never Query sources. */
 final class PublicReadAccess
 {
@@ -26,6 +28,23 @@ final class PublicReadAccess
     public static function collectionNames(): array
     {
         $names = [];
+        foreach (self::bindings() as $name => $_) $names[$name] = true;
+        return array_keys($names);
+    }
+
+    public static function postFields(string $collection): array
+    {
+        $fields = [];
+        foreach (self::bindings() as $name => $options) {
+            if ($name === $collection) {
+                $fields = PostFieldReferences::merge($fields, PostFieldReferences::forMap($options));
+            }
+        }
+        return $fields;
+    }
+
+    private static function bindings(): \Generator
+    {
         foreach (self::maps(true) as $row) {
             $options = json_decode($row['options'], true);
             if (!is_array($options)) continue;
@@ -38,10 +57,9 @@ final class PublicReadAccess
                 $name = $options['database']['schemas'][$role]['name']
                     ?? $options['database'][$role . 'TableName'] ?? $role . '_' . $row['id'];
                 if (is_string($name) && preg_match('/\A[A-Za-z0-9_-]+\z/D', $name)
-                    && !RepositoryFactory::isInternalSchemaName($name)) $names[$name] = true;
+                    && !RepositoryFactory::isInternalSchemaName($name)) yield $name => $options;
             }
         }
-        return array_keys($names);
     }
 
     public static function collection(string $name): bool

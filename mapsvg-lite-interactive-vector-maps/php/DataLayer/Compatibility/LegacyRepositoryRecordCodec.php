@@ -25,8 +25,11 @@ final class LegacyRepositoryRecordCodec
     /** @var string[] */
     private array $geocodingErrors = array();
 
-    public function __construct(Schema $schema, callable $objectFactory)
+    private ?WordPressPostEnricher $posts;
+
+    public function __construct(Schema $schema, callable $objectFactory, ?WordPressPostEnricher $posts = null)
     {
+        $this->posts = $posts;
         $this->schema = $schema;
         $this->objectFactory = $objectFactory;
     }
@@ -269,7 +272,7 @@ final class LegacyRepositoryRecordCodec
     				break;
     			case 'post':
     				if (!empty($data['post'])) {
-                        $data_formatted['post'] = (new WordPressPostEnricher())->enrich($data['post']);
+                        $data_formatted['post'] = ($this->posts ?? new WordPressPostEnricher())->enrich($data['post']);
     				}
     				break;
     			case 'checkbox':

@@ -2,6 +2,9 @@
 
 namespace MapSVG;
 
+use MapSVG\DataLayer\Post\WordPressPostEnricher;
+use MapSVG\DataLayer\Post\PostFieldReferences;
+
 /**
  * Map Controller Class
  * @package MapSVG
@@ -100,6 +103,13 @@ class MapController extends Controller
 		}
 		$regionsRepo = $map->getRegions();
 		$objectsRepo = $map->getObjects();
+		$posts = new WordPressPostEnricher(
+			PostFieldReferences::forMap($map->options),
+			AppDraftController::canEdit((int) $map->id)
+		);
+		foreach ([$regionsRepo, $objectsRepo] as $repo) {
+			if ($repo instanceof Repository) $repo->setPostEnricher($posts);
+		}
 
 		/**
 		 * Get regions & schema

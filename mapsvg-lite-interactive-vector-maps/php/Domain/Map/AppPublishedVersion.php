@@ -20,6 +20,8 @@ final class AppPublishedVersion
         if (!$map) throw new \OutOfBoundsException('Published version not found in this App.', 404);
         $version = (new AppDraftStore())->publishedVersion((int) $map->id, $versionId);
         $snapshot = $version['snapshot'];
+        // Historical snapshots predate the server-owned projection.
+        unset($snapshot['options']['publicPostFields']);
         // PHP runtime projections use arrays; stored snapshot JSON remains unchanged.
         $map->setOptions(json_decode(wp_json_encode($snapshot['options']), true));
         $map->setTitle($snapshot['title'] ?? $map->options['title'] ?? '');

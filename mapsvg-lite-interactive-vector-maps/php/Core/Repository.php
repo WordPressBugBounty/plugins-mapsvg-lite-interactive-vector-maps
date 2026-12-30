@@ -52,6 +52,12 @@ class Repository implements JsonSerializable
 	/** @var \MapSVG\DataLayer\Post\WordPressPostEnricher|null */
 	private $v2PostEnricher;
 
+	/** One projection and cache per REST read, shared by both record decoders. */
+	public function setPostEnricher(\MapSVG\DataLayer\Post\WordPressPostEnricher $posts): void
+	{
+		$this->v2PostEnricher = $posts;
+	}
+
 	/** @var array<string,mixed>|null Original input for the scoped controller update. */
 	private $controllerUpdateInput;
 
@@ -781,7 +787,8 @@ class Repository implements JsonSerializable
 			$this->schema,
 			function (array $data) {
 				return $this->newObject($data);
-			}
+			},
+			$this->v2PostEnricher
 		);
 	}
 

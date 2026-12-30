@@ -10,6 +10,15 @@ final class WordPressPostEnricher implements PostEnricher
     /** @var array<int,mixed> */
     private array $cache = array();
 
+    private array $references;
+    private bool $editor;
+
+    public function __construct(array $references = [], bool $editor = false)
+    {
+        $this->references = $references;
+        $this->editor = $editor;
+    }
+
     /** @param mixed $postId @return mixed */
     public function enrich($postId)
     {
@@ -145,7 +154,7 @@ final class WordPressPostEnricher implements PostEnricher
         }
 
         self::requireFunction('apply_filters');
-        $fields = LinkedPostFields::load($id, $post->post_type);
+        $fields = LinkedPostFields::load($id, $post->post_type, $this->references, $this->editor);
         LinkedPostFields::apply($post, self::copyValue($fields));
         $formatted = apply_filters('mapsvg_format_post_data', $post);
         return LinkedPostFields::apply($formatted, $fields);

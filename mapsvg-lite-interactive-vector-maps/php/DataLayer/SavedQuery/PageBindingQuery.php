@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 namespace MapSVG\DataLayer\SavedQuery;
+use MapSVG\DataLayer\Post\PageBindingPostHydrator;
+use MapSVG\DataLayer\Post\WordPressPostEnricher;
+use MapSVG\DataLayer\Post\PostFieldReferences;
 
 use MapSVG\App\Data\Query\BatchAwareQueryResolver;
 use MapSVG\App\Data\Query\QueryAccessContext;
@@ -185,7 +188,8 @@ final class PageBindingQuery implements BatchAwareQueryResolver
             if ($saved && (!$currentSchema || serialize($saved) !== serialize($this->store->query($saved['id']))
                 || !hash_equals($sourceRevision, QuerySchemaProjection::revision($currentSchema)))) throw new QueryRejected('query_changed');
             $rows = CollectionQueryProjection::apply($result['rows'], $input);
-            $rows = \MapSVG\DataLayer\Post\PageBindingPostHydrator::hydrate($schema, $rows);
+            $rows = PageBindingPostHydrator::hydrate($schema, $rows,
+                new WordPressPostEnricher(PostFieldReferences::forMap($map->options), $context->canEditQueries()));
             if (isset($params->field)) {
                 $values = array();
                 $labels = array();
